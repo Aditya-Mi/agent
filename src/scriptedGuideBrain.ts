@@ -21,11 +21,18 @@ const scriptedFlows: ScriptedGuideFlow[] = [
   {
     id: "turn-off-weekly-summary",
     matchPhrases: [
+      "turn off weekly",
       "turn off weekly summary",
       "turn off weekly summary emails",
+      "turn off weekly summery",
       "disable weekly emails",
       "weekly report emails",
-      "weekly summary emails"
+      "weekly summary emails",
+      "weekly summery",
+      "turn off notification",
+      "turn off the notification",
+      "turn off notifications",
+      "disable notifications"
     ],
     doneMessage: "Weekly summary emails are now turned off.",
     doneWhen: (request) => hasCompletedTarget(request, "settings-save-notifications"),
@@ -173,7 +180,11 @@ export function findScriptedGuideFlow(goal: string): ScriptedGuideFlow | null {
 }
 
 function normalizeScriptedText(value: string): string {
-  return normalizeGoal(value).toLowerCase();
+  return normalizeGoal(value)
+    .toLowerCase()
+    .replaceAll("summery", "summary")
+    .replaceAll("nofitification", "notification")
+    .replaceAll("notificaction", "notification");
 }
 
 function findSnapshotElement(snapshot: GuideSnapshot, targetId: string): GuideSnapshotElement | null {
