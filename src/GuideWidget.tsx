@@ -2,12 +2,6 @@ import { useState } from "react";
 import type { FormEvent, JSX } from "react";
 import type { GuideSessionState } from "./guideEngine";
 
-const suggestedGoals = [
-  "Turn off weekly summary emails",
-  "Add Riley Novak as a contact",
-  "Move HelioWorks rollout to Negotiation"
-];
-
 export function GuideWidget(props: {
   state: GuideSessionState;
   onStart: (goal: string) => void;
@@ -15,64 +9,91 @@ export function GuideWidget(props: {
 }): JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
   const [goal, setGoal] = useState("");
+  const [lastQuery, setLastQuery] = useState("");
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    props.onStart(goal);
+
+    const trimmedGoal = goal.trim();
+    if (trimmedGoal.length === 0) {
+      return;
+    }
+
+    setLastQuery(trimmedGoal);
+    setGoal("");
+    props.onStart(trimmedGoal);
   };
 
   return (
-    <aside className="guide-widget" aria-label="Smart guide">
-      <button className="guide-widget-toggle" type="button" onClick={() => setIsOpen((current) => !current)}>
-        <span className="assistant-avatar compact" aria-hidden="true">AI</span>
-        <span>Guide</span>
-      </button>
-
+    <aside className="guide-widget" aria-label="AI guide chat">
       {isOpen && (
-        <section className="guide-widget-panel">
+        <section className="guide-widget-panel" aria-label="AI guide chat">
           <div className="guide-widget-header">
-            <span className="assistant-avatar" aria-hidden="true">AI</span>
+            <AssistantAvatar />
             <div>
-              <span className="guide-eyebrow">Smart guided agent</span>
-              <h2>Nimbus Guide</h2>
+              <span className="guide-eyebrow">AI agent · online</span>
+              <h2>Nimbus Agent</h2>
+              <p>Watching the CRM you see now.</p>
+            </div>
+            <button className="guide-stop-button" type="button" onClick={props.onStop}>
+              Stop
+            </button>
+          </div>
+
+          <div className="guide-chat-log" aria-live="polite">
+            <div className="chat-bubble agent">
+              <strong>Tell me the outcome.</strong>
+              <p>I’ll read this CRM screen, pick the next target, and walk you through it one click at a time.</p>
+            </div>
+            {lastQuery.length > 0 ? (
+              <div className="chat-bubble user">
+                <p>{lastQuery}</p>
+              </div>
+            ) : null}
+            <div className={`chat-bubble agent guide-status-card ${guideStatusTone(props.state)}`} role="status" aria-live="polite">
+              <div>
+                <strong>{guideStatusTitle(props.state)}</strong>
+                <p>{guideStatusText(props.state)}</p>
+              </div>
+              {isThinkingState(props.state) ? <span className="thinking-dots" aria-hidden="true"><span /><span /><span /></span> : null}
             </div>
           </div>
+
           <form className="guide-goal-form" onSubmit={handleSubmit}>
             <input
-              aria-label="Guide goal"
-              placeholder="Tell the guide what you want to do"
+              aria-label="Message AI guide"
+              placeholder="Message the agent…"
               value={goal}
               onChange={(event) => setGoal(event.target.value)}
             />
-            <button type="submit">Start guide</button>
+            <button type="submit">Guide me</button>
           </form>
-          <div className="guide-suggestions" aria-label="Suggested guide goals">
-            {suggestedGoals.map((suggestedGoal) => (
-              <button key={suggestedGoal} type="button" onClick={() => setGoal(suggestedGoal)}>
-                {suggestedGoal}
-              </button>
-            ))}
-          </div>
-          <button className="guide-stop-button" type="button" onClick={props.onStop}>
-            Stop
-          </button>
-          <div className={`guide-status-card ${guideStatusTone(props.state)}`} role="status" aria-live="polite">
-            <div>
-              <strong>{guideStatusTitle(props.state)}</strong>
-              <p>{guideStatusText(props.state)}</p>
-            </div>
-            {isThinkingState(props.state) ? <span className="thinking-dots" aria-hidden="true"><span /><span /><span /></span> : null}
-          </div>
         </section>
       )}
+
+      <button className="guide-widget-toggle" type="button" aria-label="Open AI guide chat" onClick={() => setIsOpen((current) => !current)}>
+        <AssistantAvatar compact />
+        <span className="guide-widget-presence" aria-hidden="true" />
+      </button>
     </aside>
+  );
+}
+
+function AssistantAvatar(props: { compact?: boolean }): JSX.Element {
+  return (
+    <span className={props.compact ? "assistant-avatar compact" : "assistant-avatar"} aria-hidden="true">
+      <span className="assistant-avatar-face">
+        <span className="assistant-avatar-eyes" />
+        <span className="assistant-avatar-smile" />
+      </span>
+    </span>
   );
 }
 
 function guideStatusText(state: GuideSessionState): string {
   switch (state.status) {
     case "idle":
-      return "Type a goal or choose a demo scenario.";
+      return "Message me what you want done in the CRM.";
     case "thinking":
       return "Reading the visible CRM state and choosing one next step.";
     case "guiding":
