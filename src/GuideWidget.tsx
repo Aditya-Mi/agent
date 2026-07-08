@@ -27,7 +27,7 @@ export function GuideWidget(props: {
   return (
     <aside className="guide-widget" aria-label="AI guide chat">
       {isOpen && (
-        <section className="guide-widget-panel" aria-label="AI guide chat">
+        <section className="guide-widget-panel" id="ai-guide-chat-panel" aria-label="AI guide chat">
           <div className="guide-widget-header">
             <AssistantAvatar />
             <div>
@@ -40,10 +40,10 @@ export function GuideWidget(props: {
             </button>
           </div>
 
-          <div className="guide-chat-log" aria-live="polite">
+          <div className="guide-chat-log">
             <div className="chat-bubble agent">
-              <strong>Tell me the outcome.</strong>
-              <p>I’ll read this CRM screen, pick the next target, and walk you through it one click at a time.</p>
+              <strong>How can I help you?</strong>
+              <p>Type anything you want done in the CRM and send it. I’ll guide the exact next click.</p>
             </div>
             {lastQuery.length > 0 ? (
               <div className="chat-bubble user">
@@ -62,16 +62,16 @@ export function GuideWidget(props: {
           <form className="guide-goal-form" onSubmit={handleSubmit}>
             <input
               aria-label="Message AI guide"
-              placeholder="Message the agent…"
+              placeholder="Type anything…"
               value={goal}
               onChange={(event) => setGoal(event.target.value)}
             />
-            <button type="submit">Guide me</button>
+            <button type="submit">Send</button>
           </form>
         </section>
       )}
 
-      <button className="guide-widget-toggle" type="button" aria-label="Open AI guide chat" onClick={() => setIsOpen((current) => !current)}>
+      <button className="guide-widget-toggle" type="button" aria-label={isOpen ? "Close AI guide chat" : "Open AI guide chat"} aria-controls="ai-guide-chat-panel" aria-expanded={isOpen} onClick={() => setIsOpen((current) => !current)}>
         <AssistantAvatar compact />
         <span className="guide-widget-presence" aria-hidden="true" />
       </button>
