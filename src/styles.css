@@ -237,11 +237,12 @@ button {
 .stage-row,
 .task-row,
 .member-row,
-.toggle-row,
-.integration-card,
-.seeded-demo-item,
-.guide-widget-panel,
-.chat-bubble {
+  .toggle-row,
+  .integration-card,
+  .seeded-demo-item,
+  .capability-card,
+  .guide-widget-panel,
+  .chat-bubble {
   transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease, background 180ms ease, color 180ms ease;
 }
 
@@ -298,6 +299,51 @@ button {
 }
 
 .seeded-demo-item p {
+  margin: 0;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.app-capabilities-card {
+  background:
+    radial-gradient(circle at top right, rgba(34, 197, 94, 0.12), transparent 24rem),
+    #fff;
+}
+
+.capability-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.capability-card {
+  display: grid;
+  gap: 7px;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+}
+
+.capability-card:hover {
+  border-color: #22c55e;
+  box-shadow: 0 16px 34px rgba(34, 197, 94, 0.12);
+  transform: translateY(-2px);
+}
+
+.capability-card span {
+  color: #16a34a;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.capability-card strong {
+  color: #0f172a;
+}
+
+.capability-card p {
   margin: 0;
   color: #64748b;
   line-height: 1.45;
@@ -475,6 +521,12 @@ button {
   color: #2563eb;
   background: #eff6ff;
   border-color: #bfdbfe;
+}
+
+.table-action {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 0.82rem;
 }
 
 .button:hover {
@@ -733,6 +785,13 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.report-summary {
+  margin: 0;
+  color: #0f172a;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
 .bar-chart {
   display: flex;
   align-items: end;
@@ -824,6 +883,12 @@ button {
   border-radius: 16px;
 }
 
+.integration-card p {
+  margin: 6px 0 0;
+  color: #64748b;
+  line-height: 1.4;
+}
+
 .integration-card:hover {
   border-color: #2563eb;
   box-shadow: 0 14px 30px rgba(37, 99, 235, 0.12);
@@ -882,7 +947,8 @@ button {
   .settings-tabs,
   .sidebar-nav,
   .integration-grid,
-  .seeded-demo-grid {
+  .seeded-demo-grid,
+  .capability-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1152,6 +1218,7 @@ button {
 .chat-bubble strong,
 .chat-bubble p {
   margin: 0;
+  white-space: pre-line;
 }
 
 .chat-bubble.agent {
@@ -1316,12 +1383,13 @@ button {
   .button,
   .deal-card,
   .seeded-demo-item,
+  .capability-card,
   .integration-card {
     animation: none;
     transition: none;
   }
-
   .seeded-demo-item:hover,
+  .capability-card:hover,
   .button:hover,
   .integration-card:hover {
     transform: none;

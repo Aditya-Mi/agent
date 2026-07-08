@@ -146,6 +146,175 @@ const scriptedFlows: ScriptedGuideFlow[] = [
         expectedAction: "click"
       }
     ]
+  },
+  {
+    id: "search-contacts",
+    matchPhrases: [
+      "search contacts",
+      "find contacts",
+      "lookup contacts",
+      "search customers",
+      "find a company"
+    ],
+    doneMessage: "Contacts search is ready.",
+    doneWhen: (request) => hasCompletedTarget(request, "contacts-search"),
+    steps: [
+      {
+        status: "continue",
+        route: "*",
+        destinationRoute: "/contacts",
+        targetId: "sidebar-contacts",
+        instruction: "Open Contacts from the sidebar.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/contacts",
+        targetId: "contacts-search",
+        instruction: "Use this search field to find contacts by name or company.",
+        expectedAction: "click"
+      }
+    ]
+  },
+  {
+    id: "generate-pipeline-report",
+    matchPhrases: [
+      "generate a pipeline report",
+      "generate report",
+      "pipeline report",
+      "sales report",
+      "forecast report"
+    ],
+    doneMessage: "Pipeline report controls are ready.",
+    doneWhen: (request) => hasCompletedTarget(request, "reports-generate"),
+    steps: [
+      {
+        status: "continue",
+        route: "*",
+        destinationRoute: "/reports",
+        targetId: "sidebar-reports",
+        instruction: "Open Reports from the sidebar.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/reports",
+        targetId: "reports-generate",
+        instruction: "Generate the pipeline report with the selected filters.",
+        expectedAction: "click"
+      }
+    ]
+  },
+  {
+    id: "invite-teammate",
+    matchPhrases: [
+      "invite a teammate",
+      "invite teammate",
+      "add team member",
+      "invite team member"
+    ],
+    doneMessage: "Teammate invite action is ready.",
+    doneWhen: (request) => hasCompletedTarget(request, "settings-invite-teammate"),
+    steps: [
+      {
+        status: "continue",
+        route: "*",
+        destinationRoute: "/settings",
+        targetId: "sidebar-settings",
+        instruction: "Open Settings from the sidebar.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/settings",
+        revealsTargetId: "settings-invite-teammate",
+        targetId: "settings-tab-team",
+        instruction: "Switch to the Team settings tab.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/settings",
+        targetId: "settings-invite-teammate",
+        instruction: "Use this button to invite a teammate.",
+        expectedAction: "click"
+      }
+    ]
+  },
+  {
+    id: "connect-slack",
+    matchPhrases: [
+      "connect slack",
+      "set up slack",
+      "setup slack",
+      "slack integration",
+      "connect integration"
+    ],
+    doneMessage: "Slack connection action is ready.",
+    doneWhen: (request) => hasCompletedTarget(request, "settings-connect-slack"),
+    steps: [
+      {
+        status: "continue",
+        route: "*",
+        destinationRoute: "/settings",
+        targetId: "sidebar-settings",
+        instruction: "Open Settings from the sidebar.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/settings",
+        revealsTargetId: "settings-connect-slack",
+        targetId: "settings-tab-integrations",
+        instruction: "Switch to the Integrations settings tab.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/settings",
+        targetId: "settings-connect-slack",
+        instruction: "Use this button to connect Slack.",
+        expectedAction: "click"
+      }
+    ]
+  },
+  {
+    id: "create-task",
+    matchPhrases: [
+      "create a new task",
+      "create task",
+      "new task",
+      "add task",
+      "add a follow-up",
+      "add follow up"
+    ],
+    doneMessage: "New task has been added.",
+    doneWhen: (request) => hasCompletedTarget(request, "task-form-save"),
+    steps: [
+      {
+        status: "continue",
+        route: "*",
+        destinationRoute: "/tasks",
+        targetId: "sidebar-tasks",
+        instruction: "Open Tasks from the sidebar.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/tasks",
+        revealsTargetId: "task-form-save",
+        targetId: "tasks-new",
+        instruction: "Open the new task form.",
+        expectedAction: "click"
+      },
+      {
+        status: "continue",
+        route: "/tasks",
+        targetId: "task-form-save",
+        instruction: "Save the prefilled follow-up task.",
+        expectedAction: "click"
+      }
+    ]
   }
 ];
 

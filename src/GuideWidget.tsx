@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { FormEvent, JSX } from "react";
 import type { GuideSessionState } from "./guideEngine";
+import { appCapabilityList, guideGoalByKey, guideOptions } from "./guideCatalog";
+import type { GuideOptionKey } from "./guideCatalog";
 
 type ChatMessage = {
   id: number;
@@ -16,25 +18,28 @@ type ChatAgentReply = {
 const openRouterModel = import.meta.env.VITE_OPENROUTER_MODEL || "xiaomi/mimo-v2.5";
 const openRouterChatEndpoint = (import.meta.env.VITE_OPENROUTER_CHAT_ENDPOINT || "/api/openrouter-chat").trim();
 const explicitGuideIntentPattern = /\b(demo|guide|show me|walk me|walkthrough)\b/i;
-const actionIntentPattern = /\b(turn off|disable|enable|add|create|move|open|set|update|save|change)\b/i;
+const actionIntentPattern = /\b(turn off|disable|enable|add|create|move|open|set|update|save|change|search|find|lookup|generate|invite|connect)\b/i;
 const crmTargetPattern = /\b(contact|deal|notif\w*|nofit\w*|weekly|summ\w*|settings|task|report|email)\b/i;
-const weeklySummaryGuideGoal = "turn off weekly summary emails";
-const addContactGuideGoal = "add Riley Novak as a contact";
-const moveDealGuideGoal = "move HelioWorks rollout to Negotiation";
+const guideOptionPrompt = guideOptions
+  .map((option) => `${option.key}: ${option.goal} (${option.detail})`)
+  .join("\n");
 const guideAgentSystemPrompt = `You are Nimbus Agent inside a CRM workspace.
+The app manages sales contacts, deals, tasks, reports, notification settings, team settings, and integrations.
 Choose which built-in guide should run from the user's message.
-Return only valid JSON with this exact shape: {"message":"short user-facing sentence","guideGoal":"weekly_summary"|"add_contact"|"move_deal"|"none"}.
-Use weekly_summary for notification, email, weekly report, weekly summary, or related typo requests.
-Use add_contact for contact creation requests.
-Use move_deal for HelioWorks, deal, pipeline, or negotiation requests.
-Use none only for general chat.
+Supported guideGoal keys:
+${guideOptionPrompt}
+Rules:
+- If the user asks "can I", "how do I", or "where do I" for a supported action, answer yes or name the area and choose the matching guideGoal.
+- If the user asks what the app can do, set guideGoal to "none" and list the main guided actions.
+- Use "none" only for general app questions or unsupported actions.
+Return only valid JSON with this exact shape: {"message":"short user-facing sentence","guideGoal":"weekly_summary"|"add_contact"|"move_deal"|"search_contacts"|"generate_report"|"invite_teammate"|"connect_slack"|"create_task"|"none"}.
 Never emit XML, tool calls, function calls, markdown, code fences, or hidden reasoning.`;
 const openRouterTimeoutMs = 5000;
 const initialChatMessages: ChatMessage[] = [
   {
     id: 1,
     role: "agent",
-    text: "How can I help you? Tell me what you need done in the CRM. I’ll guide the next click when action is needed."
+    text: "How can I help you? Ask what this app does, what you can do here, or where to perform a CRM task."
   }
 ];
 
@@ -179,7 +184,7 @@ async function requestOpenRouterChatReply(message: string): Promise<ChatAgentRep
     }
 
     const parsed: unknown = await response.json();
-    return parseChatReply(parsed) ?? fallbackChatReply(message);
+    return finalizeChatReply(message, parseChatReply(parsed) ?? fallbackChatReply(message));
   } catch (error) {
     console.warn("OpenRouter chat unavailable; using local chat fallback.", error);
     return fallbackChatReply(message);
@@ -258,18 +263,25 @@ function resolveGuideGoal(value: unknown): string | null {
     return null;
   }
 
-  switch (value.trim().toLowerCase()) {
-    case "weekly_summary":
-      return weeklySummaryGuideGoal;
-    case "add_contact":
-      return addContactGuideGoal;
-    case "move_deal":
-      return moveDealGuideGoal;
-    case "none":
-      return null;
-    default:
-      return classifyGuideGoalFallback(value);
+  const guideKey = resolveGuideKey(value);
+  return guideKey === null ? null : guideGoalByKey[guideKey];
+}
+
+function resolveGuideKey(value: string): GuideOptionKey | null {
+  const normalizedValue = normalizeChatText(value);
+  if (normalizedValue === "none") {
+    return null;
   }
+
+  if (isGuideOptionKey(normalizedValue)) {
+    return normalizedValue;
+  }
+
+  return classifyGuideKeyFallback(normalizedValue);
+}
+
+function isGuideOptionKey(value: string): value is GuideOptionKey {
+  return Object.prototype.hasOwnProperty.call(guideGoalByKey, value);
 }
 
 function sanitizeChatReply(reply: string): string | null {
@@ -281,43 +293,109 @@ function sanitizeChatReply(reply: string): string | null {
   return trimmedReply;
 }
 
-function fallbackChatReply(message: string): ChatAgentReply {
-  const guideGoal = classifyGuideGoalFallback(message);
-  if (guideGoal !== null) {
+function finalizeChatReply(message: string, reply: ChatAgentReply): ChatAgentReply {
+  if (reply.guideGoal === null && isCapabilityListQuestion(message)) {
     return {
-      guideGoal,
-      message: "I’ve got it — I’ll guide the next click now."
+      guideGoal: null,
+      message: `You can ask me to guide:\n${appCapabilityList}`
+    };
+  }
+
+  return reply;
+}
+
+function fallbackChatReply(message: string): ChatAgentReply {
+  const guideKey = classifyGuideKeyFallback(normalizeChatText(message));
+  if (guideKey !== null) {
+    return {
+      guideGoal: guideGoalByKey[guideKey],
+      message: `Yes — I can guide that. I’ll start with ${guideGoalByKey[guideKey]}.`
+    };
+  }
+
+  if (isCapabilityListQuestion(message)) {
+    return {
+      guideGoal: null,
+      message: `You can ask me to guide:\n${appCapabilityList}`
+    };
+  }
+
+  if (isAppOverviewQuestion(message)) {
+    return {
+      guideGoal: null,
+      message: "Nimbus CRM is a demo sales workspace for contacts, deals, tasks, reports, team settings, notifications, and integrations. Ask where or how to do a supported action and I’ll guide it."
     };
   }
 
   return {
     guideGoal: null,
-    message: "I can answer here, and when you ask for a CRM action I’ll guide it directly."
+    message: "I can explain the app or guide CRM tasks. Ask “what can I do here?” to see the guided actions."
   };
 }
 
-function classifyGuideGoalFallback(message: string): string | null {
-  const normalizedMessage = message.toLowerCase()
-    .replaceAll("summery", "summary")
-    .replaceAll("nofitification", "notification")
-    .replaceAll("notificaction", "notification");
+function classifyGuideKeyFallback(normalizedMessage: string): GuideOptionKey | null {
+  if (!hasGuideRequestIntent(normalizedMessage)) {
+    return null;
+  }
+  if (/\b(slack|integration|integrations)\b/i.test(normalizedMessage)) {
+    return "connect_slack";
+  }
 
-  if (/\b(riley|contact)\b/i.test(normalizedMessage)) {
-    return addContactGuideGoal;
+  if (/\b(report|reports|forecast|performance|generate)\b/i.test(normalizedMessage)) {
+    return "generate_report";
+  }
+
+  if (/\b(invite|teammate|team member|team)\b/i.test(normalizedMessage)) {
+    return "invite_teammate";
+  }
+
+  if (/\b(task|follow-up|todo)\b/i.test(normalizedMessage)) {
+    return "create_task";
+  }
+
+  if (/\b(search|find|lookup)\b/i.test(normalizedMessage) && /\b(contact|customer|company)\b/i.test(normalizedMessage)) {
+    return "search_contacts";
+  }
+
+  if (/\b(riley|contact|customer)\b/i.test(normalizedMessage)) {
+    return "add_contact";
   }
 
   if (/\b(helioworks|deal|pipeline|negotiation)\b/i.test(normalizedMessage)) {
-    return moveDealGuideGoal;
+    return "move_deal";
   }
 
   if (
     explicitGuideIntentPattern.test(normalizedMessage) ||
     (actionIntentPattern.test(normalizedMessage) && crmTargetPattern.test(normalizedMessage))
   ) {
-    return weeklySummaryGuideGoal;
+    return "weekly_summary";
   }
 
   return null;
+}
+
+function hasGuideRequestIntent(normalizedMessage: string): boolean {
+  return explicitGuideIntentPattern.test(normalizedMessage) ||
+    actionIntentPattern.test(normalizedMessage) ||
+    /\b(can|could) i\b/i.test(normalizedMessage) ||
+    /\b(how|where) do i\b/i.test(normalizedMessage) ||
+    /\b(where is|where are|how to)\b/i.test(normalizedMessage);
+}
+
+function normalizeChatText(message: string): string {
+  return message.toLowerCase()
+    .replaceAll("summery", "summary")
+    .replaceAll("nofitification", "notification")
+    .replaceAll("notificaction", "notification");
+}
+
+function isCapabilityListQuestion(message: string): boolean {
+  return /\bwhat\b.*\b(can|do|actions|guides|things)\b/i.test(message) || /\b(can|could) i do\b/i.test(message);
+}
+
+function isAppOverviewQuestion(message: string): boolean {
+  return /\b(what is|what does|what this|about|explain)\b.*\b(app|crm|nimbus)\b/i.test(message);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
