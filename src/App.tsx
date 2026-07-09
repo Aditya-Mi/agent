@@ -2,15 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { JSX } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, CheckSquare, Handshake, LayoutDashboard, Search, Settings, Users } from "lucide-react";
+import { BarChart3, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sun, Users } from "lucide-react";
 import { GuideWidget } from "./GuideWidget";
+import { useTheme } from "./useTheme";
 import type { GuideBrain, GuideSessionState } from "./guideEngine";
 import { GuideOverlay } from "./guideOverlay";
 import { createLlmGuideBrain } from "./llmGuideBrain";
 import { createScriptedGuideBrain } from "./scriptedGuideBrain";
-import { guideOptions } from "./guideCatalog";
 import { collectGuideSnapshot } from "./guideSnapshot";
 import { useGuideEngine } from "./useGuideEngine";
+import { CrmProvider, dealStages, formatCompactCurrency, formatCurrency, useCrm } from "./crmStore";
+import type { ContactStatus, CrmState, DealStage, TaskPriority, TaskStatus } from "./crmStore";
+import { ToastProvider, useToast } from "./toast";
 
 declare global {
   interface Window {
@@ -22,50 +25,7 @@ declare global {
   }
 }
 
-type ContactStatus = "Customer" | "Prospect" | "Lead";
-type DealStage = "Qualified" | "Proposal" | "Negotiation" | "Won";
-type TaskPriority = "High" | "Medium" | "Low";
-type TaskStatus = "Open" | "Due today" | "Overdue" | "Done";
 type ContactStatusFilter = ContactStatus | "All statuses";
-type IntegrationStatus = "Connected" | "Not connected";
-
-type Contact = {
-  name: string;
-  company: string;
-  email: string;
-  phone: string;
-  status: ContactStatus;
-  owner: string;
-  lastContact: string;
-  guideId: string;
-};
-
-type Deal = {
-  name: string;
-  company: string;
-  value: string;
-  stage: DealStage;
-  owner: string;
-  probability: number;
-  closeDate: string;
-  guideId: string;
-};
-
-type Task = {
-  title: string;
-  account: string;
-  owner: string;
-  due: string;
-  priority: TaskPriority;
-  status: TaskStatus;
-  guideId: string;
-};
-
-type Activity = {
-  text: string;
-  time: string;
-};
-
 type BadgeTone = "blue" | "green" | "amber" | "red" | "gray";
 
 type RouteMeta = {
@@ -73,103 +33,41 @@ type RouteMeta = {
   description: string;
 };
 
-type NotificationSetting = {
-  label: string;
-  guideId: string;
-  enabled: boolean;
-};
-
-type SeededDemoItem = {
-  label: string;
-  value: string;
-  detail: string;
-  guideId: string;
-};
-
-const initialNotificationSettings: NotificationSetting[] = [
-  { label: "Weekly summary email", guideId: "notifications-weekly-summary-toggle", enabled: true },
-  { label: "Deal stage changes", guideId: "notifications-deal-stage-changes-toggle", enabled: true },
-  { label: "Overdue task reminders", guideId: "notifications-overdue-task-reminders-toggle", enabled: true },
-  { label: "Proposal viewed alerts", guideId: "notifications-proposal-viewed-toggle", enabled: true },
-  { label: "High-value deal alerts", guideId: "notifications-high-value-deal-toggle", enabled: false }
-];
-
-const contacts: Contact[] = [
-  { name: "Sarah Chen", company: "Acme Corp", email: "sarah.chen@acme.example", phone: "(415) 555-0188", status: "Customer", owner: "Maya", lastContact: "Today", guideId: "contact-sarah-chen" },
-  { name: "Jordan Lee", company: "Northstar Labs", email: "jordan@northstar.example", phone: "(212) 555-0142", status: "Prospect", owner: "Owen", lastContact: "Yesterday", guideId: "contact-jordan-lee" },
-  { name: "Priya Shah", company: "HelioWorks", email: "priya@helioworks.example", phone: "(650) 555-0109", status: "Lead", owner: "Maya", lastContact: "3 days ago", guideId: "contact-priya-shah" },
-  { name: "Marco Rivera", company: "Bluebird Health", email: "marco@bluebird.example", phone: "(312) 555-0161", status: "Customer", owner: "Ava", lastContact: "Last week", guideId: "contact-marco-rivera" }
-];
-
-const demoContact: Contact = {
+// Prefilled demo inputs used by guided "save" flows (store assigns id + guideId).
+const demoContactInput = {
   name: "Riley Novak",
   company: "Atlas Foods",
   email: "riley.novak@atlas.example",
   phone: "(503) 555-0194",
-  status: "Lead",
+  status: "Lead" as ContactStatus,
   owner: "Maya",
-  lastContact: "Just now",
-  guideId: "contact-riley-novak"
+  lastContact: "Just now"
 };
-const importedContact: Contact = {
+const importedContactInput = {
   name: "Nina Park",
   company: "Evergreen Solar",
   email: "nina@evergreen.example",
   phone: "(206) 555-0182",
-  status: "Prospect",
+  status: "Prospect" as ContactStatus,
   owner: "Owen",
-  lastContact: "Imported now",
-  guideId: "contact-nina-park"
+  lastContact: "Imported now"
 };
-
-const deals: Deal[] = [
-  { name: "Acme expansion", company: "Acme Corp", value: "$84,000", stage: "Negotiation", owner: "Maya", probability: 72, closeDate: "Jul 18", guideId: "deal-acme-expansion" },
-  { name: "Northstar pilot", company: "Northstar Labs", value: "$32,000", stage: "Proposal", owner: "Owen", probability: 48, closeDate: "Jul 24", guideId: "deal-northstar-pilot" },
-  { name: "HelioWorks rollout", company: "HelioWorks", value: "$118,000", stage: "Qualified", owner: "Maya", probability: 35, closeDate: "Aug 02", guideId: "deal-helioworks-rollout" },
-  { name: "Bluebird renewal", company: "Bluebird Health", value: "$56,000", stage: "Won", owner: "Ava", probability: 100, closeDate: "Closed", guideId: "deal-bluebird-renewal" }
-];
-
-const demoDeal: Deal = {
+const demoDealInput = {
   name: "Evergreen Solar expansion",
   company: "Evergreen Solar",
-  value: "$64,000",
-  stage: "Qualified",
+  amount: 64000,
+  stage: "Qualified" as DealStage,
   owner: "Maya",
   probability: 28,
-  closeDate: "Aug 18",
-  guideId: "deal-evergreen-solar-expansion"
+  closeDate: "Aug 18"
 };
-
-const tasks: Task[] = [
-  { title: "Send revised proposal", account: "Acme Corp", owner: "Maya", due: "Today", priority: "High", status: "Due today", guideId: "task-send-revised-proposal" },
-  { title: "Schedule discovery call", account: "HelioWorks", owner: "Maya", due: "Tomorrow", priority: "Medium", status: "Open", guideId: "task-schedule-discovery-call" },
-  { title: "Review security questionnaire", account: "Northstar Labs", owner: "Owen", due: "Yesterday", priority: "High", status: "Overdue", guideId: "task-review-security-questionnaire" },
-  { title: "Confirm renewal paperwork", account: "Bluebird Health", owner: "Ava", due: "Friday", priority: "Low", status: "Open", guideId: "task-confirm-renewal-paperwork" }
-];
-
-const demoTask: Task = {
+const demoTaskInput = {
   title: "Call Riley Novak",
   account: "Atlas Foods",
   owner: "Maya",
   due: "Today",
-  priority: "Medium",
-  status: "Open",
-  guideId: "task-call-riley-novak"
-};
-
-const activities: Activity[] = [
-  { text: "Sarah Chen opened the Q3 expansion proposal.", time: "8 min ago" },
-  { text: "Maya moved Acme expansion to Negotiation.", time: "22 min ago" },
-  { text: "Northstar Labs requested security review.", time: "1 hr ago" },
-  { text: "Bluebird Health renewal marked as won.", time: "Yesterday" }
-];
-
-const dealStages: DealStage[] = ["Qualified", "Proposal", "Negotiation", "Won"];
-const pipelineTotals: Record<DealStage, string> = {
-  Qualified: "$118K",
-  Proposal: "$32K",
-  Negotiation: "$84K",
-  Won: "$56K"
+  priority: "Medium" as TaskPriority,
+  status: "Open" as TaskStatus
 };
 
 const routeMeta: Record<string, RouteMeta> = {
@@ -191,27 +89,6 @@ const navItems = [
 ];
 
 const reportBars = [48, 64, 42, 76, 58, 86, 72, 94];
-
-const seededDemoItems: SeededDemoItem[] = [
-  {
-    label: "Hero flow",
-    value: "Turn off weekly summary emails",
-    detail: "Settings → Notifications → Save preference",
-    guideId: "seeded-demo-weekly-summary"
-  },
-  {
-    label: "Contact seed",
-    value: "Riley Novak at Atlas Foods",
-    detail: "Prefilled modal proves guided save actions",
-    guideId: "seeded-demo-riley-novak"
-  },
-  {
-    label: "Pipeline seed",
-    value: "HelioWorks rollout",
-    detail: "Qualified deal ready to move to Negotiation",
-    guideId: "seeded-demo-helioworks"
-  }
-];
 
 function badgeToneForValue(value: ContactStatus | DealStage | TaskPriority | TaskStatus): BadgeTone {
   switch (value) {
@@ -239,7 +116,101 @@ function badgeToneForValue(value: ContactStatus | DealStage | TaskPriority | Tas
   }
 }
 
+// Show a brief skeleton the first time each surface is seen this session (feels like fetching).
+// Kept under the guide's 450ms settle delay so guided targets always exist when the brain checks.
+const loadedSurfaces = new Set<string>();
+
+function useSimulatedLoad(key: string, ms = 380): boolean {
+  const [loading, setLoading] = useState(() => !loadedSurfaces.has(key));
+  useEffect(() => {
+    if (loadedSurfaces.has(key)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      loadedSurfaces.add(key);
+      setLoading(false);
+    }, ms);
+    return () => window.clearTimeout(timer);
+  }, [key, ms]);
+  return loading;
+}
+
+function TableSkeleton(props: { rows?: number }): JSX.Element {
+  return (
+    <div className="skeleton-list" aria-hidden="true">
+      {Array.from({ length: props.rows ?? 4 }).map((_, index) => (
+        <div className="skeleton skeleton-row" key={index} />
+      ))}
+    </div>
+  );
+}
+
+type DashboardInsight = {
+  id: string;
+  tone: "warning" | "info" | "success";
+  title: string;
+  detail: string;
+};
+
+function buildDashboardInsights(state: CrmState): DashboardInsight[] {
+  const insights: DashboardInsight[] = [];
+
+  const overdue = state.tasks.filter((task) => task.status === "Overdue");
+  if (overdue.length > 0) {
+    insights.push({
+      id: "insight-overdue",
+      tone: "warning",
+      title: `${overdue.length} task${overdue.length === 1 ? "" : "s"} overdue`,
+      detail: `Follow up on ${overdue.map((task) => task.account).join(", ")} to keep deals moving.`
+    });
+  }
+
+  const negotiation = state.deals.filter((deal) => deal.stage === "Negotiation");
+  if (negotiation.length > 0) {
+    const value = negotiation.reduce((sum, deal) => sum + deal.amount, 0);
+    insights.push({
+      id: "insight-negotiation",
+      tone: "info",
+      title: `${formatCompactCurrency(value)} in active negotiation`,
+      detail: `${negotiation.map((deal) => deal.name).join(", ")} — closest to closing this quarter.`
+    });
+  }
+
+  const leads = state.contacts.filter((contact) => contact.status === "Lead");
+  if (leads.length > 0) {
+    insights.push({
+      id: "insight-leads",
+      tone: "info",
+      title: `${leads.length} lead${leads.length === 1 ? "" : "s"} awaiting outreach`,
+      detail: `${leads.map((contact) => contact.name).join(", ")} haven't been contacted this week.`
+    });
+  }
+
+  const won = state.deals.filter((deal) => deal.stage === "Won");
+  if (won.length > 0) {
+    insights.push({
+      id: "insight-won",
+      tone: "success",
+      title: `${formatCompactCurrency(won.reduce((sum, deal) => sum + deal.amount, 0))} won this quarter`,
+      detail: `${won.length} deal${won.length === 1 ? "" : "s"} closed — nice momentum.`
+    });
+  }
+
+  return insights.slice(0, 4);
+}
+
 function App(): JSX.Element {
+  return (
+    <CrmProvider>
+      <ToastProvider>
+        <AppRoot />
+      </ToastProvider>
+    </CrmProvider>
+  );
+}
+
+function AppRoot(): JSX.Element {
+  const crm = useCrm();
   const [guideBrain, setGuideBrain] = useState<GuideBrain>(() =>
     createLlmGuideBrain({
       endpoint: import.meta.env.VITE_GUIDE_LLM_ENDPOINT,
@@ -252,8 +223,10 @@ function App(): JSX.Element {
   const [demoResetKey, setDemoResetKey] = useState(0);
   const resetDemo = useCallback(() => {
     guide.stop();
+    crm.reset();
+    loadedSurfaces.clear();
     setDemoResetKey((currentKey) => currentKey + 1);
-  }, [guide.stop]);
+  }, [guide.stop, crm.reset]);
 
   useEffect(() => {
     window.__collectGuideSnapshot = collectGuideSnapshot;
@@ -302,10 +275,14 @@ function App(): JSX.Element {
 function AppShell(props: { children: ReactNode; onResetDemo: () => void }): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
+  const { state } = useCrm();
+  const { toast } = useToast();
   const meta = routeMeta[location.pathname] ?? routeMeta["/"];
   const resetDemo = () => {
     navigate("/", { replace: true });
     props.onResetDemo();
+    toast({ tone: "info", title: "Demo reset", message: "Workspace data restored to its starting state." });
   };
 
   return (
@@ -352,7 +329,16 @@ function AppShell(props: { children: ReactNode; onResetDemo: () => void }): JSX.
             <button className="button ghost reset-demo-button" data-guide-id="demo-reset" type="button" onClick={resetDemo}>
               Reset demo
             </button>
-            <span className="user-pill" data-guide-id="user-menu">Maya Patel</span>
+            <button
+              className="theme-toggle"
+              type="button"
+              data-guide-id="theme-toggle"
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={toggleTheme}
+            >
+              {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
+            <span className="user-pill" data-guide-id="user-menu">{state.profile.name}</span>
           </div>
         </header>
         {props.children}
@@ -399,59 +385,57 @@ function ProgressBar(props: { value: number }): JSX.Element {
 }
 
 function DashboardPage(): JSX.Element {
+  const { state } = useCrm();
+  const { deals, tasks, activities } = state;
+
+  const openPipeline = deals.filter((deal) => deal.stage !== "Won").reduce((sum, deal) => sum + deal.amount, 0);
+  const revenueWon = deals.filter((deal) => deal.stage === "Won").reduce((sum, deal) => sum + deal.amount, 0);
+  const openTasks = tasks.filter((task) => task.status !== "Done");
+  const attentionTasks = tasks.filter((task) => task.status === "Overdue" || task.status === "Due today");
+
+  const pipelineTotals = dealStages.reduce<Record<DealStage, number>>((totals, stage) => {
+    totals[stage] = deals.filter((deal) => deal.stage === stage).reduce((sum, deal) => sum + deal.amount, 0);
+    return totals;
+  }, { Qualified: 0, Proposal: 0, Negotiation: 0, Won: 0 });
+
   const dashboardTaskGuideIds: Record<string, string> = {
     "Send revised proposal": "dash-task-send-revised-proposal",
     "Schedule discovery call": "dash-task-schedule-discovery-call",
     "Review security questionnaire": "dash-task-review-security-questionnaire"
   };
 
+  const insights = buildDashboardInsights(state);
+
   return (
     <div className="page">
-      <PageHeader eyebrow="Dashboard" title="Good morning, Maya" description="Track pipeline health, active work, and recent customer movement." />
+      <PageHeader eyebrow="Dashboard" title={`Good morning, ${state.profile.name.split(" ")[0]}`} description="Track pipeline health, active work, and recent customer movement." />
 
-      <Card className="seeded-demo-card">
+      <Card className="insights-card" guideId="dashboard-insights">
         <div className="card-heading">
           <div>
-            <span>Seeded fake data</span>
-            <h3>Presentation-ready scenarios</h3>
+            <span className="insights-eyebrow">Nimbus AI · insights</span>
+            <h3>What needs your attention</h3>
           </div>
-          <Badge tone="blue">Demo</Badge>
+          <Badge tone="blue">Live</Badge>
         </div>
-        <div className="seeded-demo-grid">
-          {seededDemoItems.map((item) => (
-            <div className="seeded-demo-item" data-guide-id={item.guideId} key={item.guideId}>
-              <span>{item.label}</span>
-              <strong>{item.value}</strong>
-              <p>{item.detail}</p>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card className="app-capabilities-card" guideId="dashboard-guide-capabilities">
-        <div className="card-heading">
-          <div>
-            <span>Guide-ready CRM actions</span>
-            <h3>Ask the agent how or where to do any of these</h3>
-          </div>
-          <Badge tone="green">Live guides</Badge>
-        </div>
-        <div className="capability-grid">
-          {guideOptions.map((option) => (
-            <div className="capability-card" data-guide-id={`dashboard-guide-${option.key}`} key={option.key}>
-              <span>{option.route}</span>
-              <strong>{option.label}</strong>
-              <p>{option.detail}</p>
+        <div className="insights-list">
+          {insights.map((insight) => (
+            <div className={`insight-row ${insight.tone}`} key={insight.id}>
+              <span className="insight-dot" aria-hidden="true" />
+              <div>
+                <strong>{insight.title}</strong>
+                <p>{insight.detail}</p>
+              </div>
             </div>
           ))}
         </div>
       </Card>
 
       <div className="stats-grid">
-        <StatCard guideId="dash-stat-open-pipeline" label="Open pipeline" value="$290K" detail="Across 12 active deals" trend="+14% this month" />
-        <StatCard guideId="dash-stat-revenue-won" label="Revenue won" value="$56K" detail="Bluebird renewal closed" trend="On target" />
-        <StatCard guideId="dash-stat-tasks-due" label="Tasks due" value="7" detail="3 need attention today" trend="2 overdue" />
-        <StatCard guideId="dash-stat-contacts-touched" label="Contacts touched" value="34" detail="Last 7 days" trend="+8 vs previous week" />
+        <StatCard guideId="dash-stat-open-pipeline" label="Open pipeline" value={formatCompactCurrency(openPipeline)} detail={`Across ${deals.filter((deal) => deal.stage !== "Won").length} active deals`} trend="+14% this month" />
+        <StatCard guideId="dash-stat-revenue-won" label="Revenue won" value={formatCompactCurrency(revenueWon)} detail="Closed this quarter" trend="On target" />
+        <StatCard guideId="dash-stat-tasks-due" label="Tasks due" value={String(openTasks.length)} detail={`${attentionTasks.length} need attention today`} trend={`${tasks.filter((task) => task.status === "Overdue").length} overdue`} />
+        <StatCard guideId="dash-stat-contacts-touched" label="Contacts" value={String(state.contacts.length)} detail="In your workspace" trend="+8 vs previous week" />
       </div>
 
       <div className="two-column-grid">
@@ -467,9 +451,9 @@ function DashboardPage(): JSX.Element {
                 <div className="stage-row" data-guide-id={`dash-pipeline-stage-${stage.toLowerCase()}`} key={stage}>
                   <div>
                     <strong>{stage}</strong>
-                    <span>{count} deal</span>
+                    <span>{count} deal{count === 1 ? "" : "s"}</span>
                   </div>
-                  <Badge tone={badgeToneForValue(stage)}>{pipelineTotals[stage]}</Badge>
+                  <Badge tone={badgeToneForValue(stage)}>{formatCompactCurrency(pipelineTotals[stage])}</Badge>
                 </div>
               );
             })}
@@ -483,7 +467,7 @@ function DashboardPage(): JSX.Element {
           </div>
           <div className="task-list compact">
             {tasks.slice(0, 3).map((task) => (
-              <div className="task-row" data-guide-id={dashboardTaskGuideIds[task.title]} key={task.title}>
+              <div className="task-row" data-guide-id={dashboardTaskGuideIds[task.title]} key={task.id}>
                 <div>
                   <strong>{task.title}</strong>
                   <span>{task.account} · {task.due}</span>
@@ -502,7 +486,7 @@ function DashboardPage(): JSX.Element {
         </div>
         <div className="activity-list">
           {activities.map((activity) => (
-            <div className="activity-row" key={activity.text}>
+            <div className="activity-row" key={activity.id}>
               <span className="activity-dot" />
               <p>{activity.text}</p>
               <time>{activity.time}</time>
@@ -515,11 +499,17 @@ function DashboardPage(): JSX.Element {
 }
 
 function ContactsPage(): JSX.Element {
-  const [contactRows, setContactRows] = useState(contacts);
+  const { state, addContact, updateContact } = useCrm();
+  const { toast } = useToast();
+  const loading = useSimulatedLoad("contacts");
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<ContactStatusFilter>("All statuses");
-  const visibleContacts = contactRows.filter((contact) => {
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+  const [form, setForm] = useState(demoContactInput);
+  const selectedContact = state.contacts.find((contact) => contact.id === selectedContactId) ?? null;
+
+  const visibleContacts = state.contacts.filter((contact) => {
     const normalizedSearch = contactSearch.trim().toLowerCase();
     const matchesSearch =
       normalizedSearch.length === 0 ||
@@ -531,20 +521,29 @@ function ContactsPage(): JSX.Element {
     return matchesSearch && matchesStatus;
   });
 
-  const importDemoContact = () => {
-    setContactRows((currentContacts) =>
-      currentContacts.some((contact) => contact.guideId === importedContact.guideId)
-        ? currentContacts
-        : [importedContact, ...currentContacts]
-    );
+  const openAddContact = () => {
+    setForm(demoContactInput);
+    setIsAddContactOpen(true);
   };
 
-  const saveDemoContact = () => {
-    setContactRows((currentContacts) =>
-      currentContacts.some((contact) => contact.guideId === demoContact.guideId)
-        ? currentContacts
-        : [demoContact, ...currentContacts]
-    );
+  const importDemoContact = () => {
+    if (!state.contacts.some((contact) => contact.email === importedContactInput.email)) {
+      addContact(importedContactInput);
+      toast({ tone: "success", title: "Contact imported", message: `${importedContactInput.name} added to your workspace.` });
+    } else {
+      toast({ tone: "info", title: "Already imported", message: `${importedContactInput.name} is already in contacts.` });
+    }
+  };
+
+  const saveContact = () => {
+    const trimmedName = form.name.trim();
+    if (trimmedName.length === 0) {
+      return;
+    }
+    if (!state.contacts.some((contact) => contact.email === form.email)) {
+      addContact({ ...form, name: trimmedName });
+      toast({ tone: "success", title: "Contact created", message: `${trimmedName} was added to contacts.` });
+    }
     setIsAddContactOpen(false);
   };
 
@@ -554,7 +553,7 @@ function ContactsPage(): JSX.Element {
 
       <div className="page-actions">
         <button className="button" data-guide-id="contacts-import" type="button" onClick={importDemoContact}>Import sample contact</button>
-        <button className="button primary" data-guide-id="contacts-add" type="button" onClick={() => setIsAddContactOpen(true)}>Add contact</button>
+        <button className="button primary" data-guide-id="contacts-add" type="button" onClick={openAddContact}>Add contact</button>
       </div>
 
       <Card>
@@ -568,88 +567,175 @@ function ContactsPage(): JSX.Element {
           </select>
         </div>
 
-        <div className="table-wrap">
-          <table className="crm-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Company</th>
-                <th>Email</th>
-                <th>Phone</th>
-                <th>Status</th>
-                <th>Owner</th>
-                <th>Last contact</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleContacts.map((contact) => (
-                <tr data-guide-id={contact.guideId} key={contact.email}>
-                  <td>{contact.name}</td>
-                  <td>{contact.company}</td>
-                  <td>{contact.email}</td>
-                  <td>{contact.phone}</td>
-                  <td><Badge tone={badgeToneForValue(contact.status)}>{contact.status}</Badge></td>
-                  <td>{contact.owner}</td>
-                  <td>{contact.lastContact}</td>
+        {loading ? (
+          <TableSkeleton rows={4} />
+        ) : visibleContacts.length === 0 ? (
+          <div className="empty-state">
+            <strong>No contacts match your filters</strong>
+            <p>Try a different search term or clear the status filter.</p>
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="crm-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Company</th>
+                  <th>Email</th>
+                  <th>Phone</th>
+                  <th>Status</th>
+                  <th>Owner</th>
+                  <th>Last contact</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {visibleContacts.map((contact) => (
+                  <tr
+                    className={selectedContactId === contact.id ? "crm-row selected" : "crm-row"}
+                    data-guide-id={contact.guideId}
+                    key={contact.id}
+                    onClick={() => setSelectedContactId(contact.id)}
+                  >
+                    <td>{contact.name}</td>
+                    <td>{contact.company}</td>
+                    <td>{contact.email}</td>
+                    <td>{contact.phone}</td>
+                    <td><Badge tone={badgeToneForValue(contact.status)}>{contact.status}</Badge></td>
+                    <td>{contact.owner}</td>
+                    <td>{contact.lastContact}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
 
       {isAddContactOpen ? (
-        <div className="demo-modal-backdrop">
-          <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title" data-guide-id="contact-form-modal">
+        <div className="demo-modal-backdrop" onClick={() => setIsAddContactOpen(false)}>
+          <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title" data-guide-id="contact-form-modal" onClick={(event) => event.stopPropagation()}>
             <h3 id="contact-modal-title">Add contact</h3>
             <label>
               <span>Name</span>
-              <input className="input" data-guide-id="contact-form-name" readOnly value={demoContact.name} />
+              <input className="input" data-guide-id="contact-form-name" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
             </label>
             <label>
               <span>Company</span>
-              <input className="input" data-guide-id="contact-form-company" readOnly value={demoContact.company} />
+              <input className="input" data-guide-id="contact-form-company" value={form.company} onChange={(event) => setForm((current) => ({ ...current, company: event.target.value }))} />
             </label>
             <label>
               <span>Email</span>
-              <input className="input" data-guide-id="contact-form-email" readOnly value={demoContact.email} />
+              <input className="input" data-guide-id="contact-form-email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} />
             </label>
             <label>
               <span>Phone</span>
-              <input className="input" data-guide-id="contact-form-phone" readOnly value={demoContact.phone} />
+              <input className="input" data-guide-id="contact-form-phone" value={form.phone} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} />
+            </label>
+            <label>
+              <span>Status</span>
+              <select className="select" data-guide-id="contact-form-status" value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as ContactStatus }))}>
+                <option value="Lead">Lead</option>
+                <option value="Prospect">Prospect</option>
+                <option value="Customer">Customer</option>
+              </select>
             </label>
             <div className="modal-actions">
               <button className="button" type="button" onClick={() => setIsAddContactOpen(false)}>Cancel</button>
-              <button className="button primary" data-guide-id="contact-form-save" type="button" onClick={saveDemoContact}>Save contact</button>
+              <button className="button primary" data-guide-id="contact-form-save" type="button" onClick={saveContact}>Save contact</button>
             </div>
           </section>
+        </div>
+      ) : null}
+
+      {selectedContact ? (
+        <div className="drawer-backdrop" onClick={() => setSelectedContactId(null)}>
+          <aside className="detail-drawer" data-guide-id="contact-detail-drawer" aria-label={`${selectedContact.name} details`} onClick={(event) => event.stopPropagation()}>
+            <div className="drawer-header">
+              <div className="avatar-chip" aria-hidden="true">{initialsOf(selectedContact.name)}</div>
+              <div>
+                <h3>{selectedContact.name}</h3>
+                <p>{selectedContact.company}</p>
+              </div>
+              <button className="drawer-close" type="button" aria-label="Close details" onClick={() => setSelectedContactId(null)}>×</button>
+            </div>
+
+            <dl className="drawer-fields">
+              <div><dt>Email</dt><dd>{selectedContact.email}</dd></div>
+              <div><dt>Phone</dt><dd>{selectedContact.phone}</dd></div>
+              <div><dt>Owner</dt><dd>{selectedContact.owner}</dd></div>
+              <div><dt>Last contact</dt><dd>{selectedContact.lastContact}</dd></div>
+            </dl>
+
+            <label className="drawer-inline-field">
+              <span>Status</span>
+              <select className="select" value={selectedContact.status} onChange={(event) => {
+                const nextStatus = event.target.value as ContactStatus;
+                updateContact(selectedContact.id, { status: nextStatus });
+                toast({ tone: "info", title: "Status updated", message: `${selectedContact.name} is now a ${nextStatus}.` });
+              }}>
+                <option value="Lead">Lead</option>
+                <option value="Prospect">Prospect</option>
+                <option value="Customer">Customer</option>
+              </select>
+            </label>
+
+            <div className="drawer-timeline">
+              <span className="drawer-section-label">Recent activity</span>
+              <div className="timeline-item"><span className="timeline-dot" /><p>Emailed the Q3 proposal — <time>2 days ago</time></p></div>
+              <div className="timeline-item"><span className="timeline-dot" /><p>Logged a discovery call — <time>last week</time></p></div>
+              <div className="timeline-item"><span className="timeline-dot" /><p>Added to {selectedContact.company} account — <time>earlier</time></p></div>
+            </div>
+          </aside>
         </div>
       ) : null}
     </div>
   );
 }
 
+function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+}
+
 function DealsPage(): JSX.Element {
-  const [pipelineDeals, setPipelineDeals] = useState(deals);
-  const [selectedDealName, setSelectedDealName] = useState<string | null>(null);
+  const { state, addDeal, moveDeal } = useCrm();
+  const { toast } = useToast();
+  const [selectedDealId, setSelectedDealId] = useState<string | null>(null);
   const [isNewDealOpen, setIsNewDealOpen] = useState(false);
-  const selectedDeal = pipelineDeals.find((deal) => deal.name === selectedDealName) ?? null;
+  const selectedDeal = state.deals.find((deal) => deal.id === selectedDealId) ?? null;
   const dealsByStage = useMemo(
-    () => dealStages.map((stage) => ({ stage, deals: pipelineDeals.filter((deal) => deal.stage === stage) })),
-    [pipelineDeals]
+    () => dealStages.map((stage) => ({ stage, deals: state.deals.filter((deal) => deal.stage === stage) })),
+    [state.deals]
   );
 
   const moveSelectedDealToNegotiation = () => {
     if (!selectedDeal) {
       return;
     }
+    moveDeal(selectedDeal.id, "Negotiation");
+    toast({ tone: "success", title: "Deal moved", message: `${selectedDeal.name} is now in Negotiation.` });
+    setSelectedDealId(null);
+  };
 
-    setPipelineDeals((currentDeals) =>
-      currentDeals.map((deal) =>
-        deal.name === selectedDeal.name ? { ...deal, stage: "Negotiation", probability: Math.max(deal.probability, 72) } : deal
-      )
-    );
-    setSelectedDealName(null);
+  const [dealForm, setDealForm] = useState(demoDealInput);
+
+  const openNewDeal = () => {
+    setDealForm(demoDealInput);
+    setIsNewDealOpen(true);
+  };
+
+  const saveDeal = () => {
+    if (dealForm.name.trim().length === 0) {
+      return;
+    }
+    if (!state.deals.some((deal) => deal.name === dealForm.name)) {
+      addDeal(dealForm);
+      toast({ tone: "success", title: "Deal created", message: `${dealForm.name} added to ${dealForm.stage}.` });
+    }
+    setIsNewDealOpen(false);
   };
 
   return (
@@ -657,8 +743,8 @@ function DealsPage(): JSX.Element {
       <PageHeader eyebrow="Deals" title="Sales pipeline" description="Review deal stage, ownership, close dates, and probability." />
 
       <div className="page-actions">
-        <button className="button" data-guide-id="deals-pipeline-view" type="button" onClick={() => setSelectedDealName(null)}>Pipeline view</button>
-        <button className="button primary" data-guide-id="deals-new" type="button" onClick={() => setIsNewDealOpen(true)}>New deal</button>
+        <button className="button" data-guide-id="deals-pipeline-view" type="button" onClick={() => setSelectedDealId(null)}>Pipeline view</button>
+        <button className="button primary" data-guide-id="deals-new" type="button" onClick={openNewDeal}>New deal</button>
       </div>
 
       <div className="pipeline-board">
@@ -669,13 +755,13 @@ function DealsPage(): JSX.Element {
               <Badge tone={badgeToneForValue(column.stage)}>{column.deals.length}</Badge>
             </div>
             {column.deals.map((deal) => (
-              <button className="deal-card" data-guide-id={deal.guideId} key={deal.name} type="button" onClick={() => setSelectedDealName(deal.name)}>
+              <button className="deal-card" data-guide-id={deal.guideId} key={deal.id} type="button" onClick={() => setSelectedDealId(deal.id)}>
                 <div className="deal-title-row">
                   <div>
                     <h4>{deal.name}</h4>
                     <span>{deal.company}</span>
                   </div>
-                  <strong>{deal.value}</strong>
+                  <strong>{formatCurrency(deal.amount)}</strong>
                 </div>
                 <dl>
                   <div>
@@ -715,7 +801,7 @@ function DealsPage(): JSX.Element {
             </div>
           </dl>
           <div className="modal-actions">
-            <button className="button" type="button" onClick={() => setSelectedDealName(null)}>Close</button>
+            <button className="button" type="button" onClick={() => setSelectedDealId(null)}>Close</button>
             <button
               className="button primary"
               data-guide-id="deal-detail-move-negotiation"
@@ -730,34 +816,32 @@ function DealsPage(): JSX.Element {
       ) : null}
 
       {isNewDealOpen ? (
-        <div className="demo-modal-backdrop">
-          <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="deal-modal-title" data-guide-id="deal-form-modal">
+        <div className="demo-modal-backdrop" onClick={() => setIsNewDealOpen(false)}>
+          <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="deal-modal-title" data-guide-id="deal-form-modal" onClick={(event) => event.stopPropagation()}>
             <h3 id="deal-modal-title">New deal</h3>
             <label>
               <span>Name</span>
-              <input className="input" data-guide-id="deal-form-name" readOnly value={demoDeal.name} />
+              <input className="input" data-guide-id="deal-form-name" value={dealForm.name} onChange={(event) => setDealForm((current) => ({ ...current, name: event.target.value }))} />
             </label>
             <label>
               <span>Company</span>
-              <input className="input" data-guide-id="deal-form-company" readOnly value={demoDeal.company} />
+              <input className="input" data-guide-id="deal-form-company" value={dealForm.company} onChange={(event) => setDealForm((current) => ({ ...current, company: event.target.value }))} />
             </label>
             <label>
-              <span>Value</span>
-              <input className="input" data-guide-id="deal-form-value" readOnly value={demoDeal.value} />
+              <span>Value (USD)</span>
+              <input className="input" data-guide-id="deal-form-value" type="number" min={0} step={1000} value={dealForm.amount} onChange={(event) => setDealForm((current) => ({ ...current, amount: Number(event.target.value) || 0 }))} />
+            </label>
+            <label>
+              <span>Stage</span>
+              <select className="select" data-guide-id="deal-form-stage" value={dealForm.stage} onChange={(event) => setDealForm((current) => ({ ...current, stage: event.target.value as DealStage }))}>
+                {dealStages.map((stage) => (
+                  <option key={stage} value={stage}>{stage}</option>
+                ))}
+              </select>
             </label>
             <div className="modal-actions">
               <button className="button" type="button" onClick={() => setIsNewDealOpen(false)}>Cancel</button>
-              <button
-                className="button primary"
-                data-guide-id="deal-form-save"
-                type="button"
-                onClick={() => {
-                  setPipelineDeals((currentDeals) =>
-                    currentDeals.some((deal) => deal.guideId === demoDeal.guideId) ? currentDeals : [demoDeal, ...currentDeals]
-                  );
-                  setIsNewDealOpen(false);
-                }}
-              >
+              <button className="button primary" data-guide-id="deal-form-save" type="button" onClick={saveDeal}>
                 Save deal
               </button>
             </div>
@@ -769,20 +853,36 @@ function DealsPage(): JSX.Element {
 }
 
 function TasksPage(): JSX.Element {
-  const [taskRows, setTaskRows] = useState(tasks);
+  const { state, addTask, completeTask, snoozeTask } = useCrm();
+  const { toast } = useToast();
+  const loading = useSimulatedLoad("tasks");
   const [isNewTaskOpen, setIsNewTaskOpen] = useState(false);
+  const [taskForm, setTaskForm] = useState(demoTaskInput);
 
-  const saveDemoTask = () => {
-    setTaskRows((currentTasks) =>
-      currentTasks.some((task) => task.guideId === demoTask.guideId) ? currentTasks : [demoTask, ...currentTasks]
-    );
+  const openNewTask = () => {
+    setTaskForm(demoTaskInput);
+    setIsNewTaskOpen(true);
+  };
+
+  const saveTask = () => {
+    if (taskForm.title.trim().length === 0) {
+      return;
+    }
+    if (!state.tasks.some((task) => task.title === taskForm.title)) {
+      addTask(taskForm);
+      toast({ tone: "success", title: "Task created", message: taskForm.title });
+    }
     setIsNewTaskOpen(false);
   };
 
-  const markTaskDone = (guideId: string) => {
-    setTaskRows((currentTasks) =>
-      currentTasks.map((task) => task.guideId === guideId ? { ...task, status: "Done" } : task)
-    );
+  const markDone = (id: string, title: string) => {
+    completeTask(id);
+    toast({ tone: "success", title: "Task completed", message: title });
+  };
+
+  const snooze = (id: string, title: string) => {
+    snoozeTask(id);
+    toast({ tone: "info", title: "Task snoozed", message: `${title} moved to tomorrow.` });
   };
 
   return (
@@ -791,10 +891,13 @@ function TasksPage(): JSX.Element {
 
       <div className="page-actions">
         <button className="button" data-guide-id="tasks-calendar" type="button">Calendar</button>
-        <button className="button primary" data-guide-id="tasks-new" type="button" onClick={() => setIsNewTaskOpen(true)}>New task</button>
+        <button className="button primary" data-guide-id="tasks-new" type="button" onClick={openNewTask}>New task</button>
       </div>
 
       <Card>
+        {loading ? (
+          <TableSkeleton rows={4} />
+        ) : (
         <div className="table-wrap">
           <table className="crm-table">
             <thead>
@@ -809,8 +912,8 @@ function TasksPage(): JSX.Element {
               </tr>
             </thead>
             <tbody>
-              {taskRows.map((task) => (
-                <tr data-guide-id={task.guideId} key={task.title}>
+              {state.tasks.map((task) => (
+                <tr data-guide-id={task.guideId} key={task.id}>
                   <td>{task.title}</td>
                   <td>{task.account}</td>
                   <td>{task.owner}</td>
@@ -818,15 +921,23 @@ function TasksPage(): JSX.Element {
                   <td><Badge tone={badgeToneForValue(task.priority)}>{task.priority}</Badge></td>
                   <td><Badge tone={badgeToneForValue(task.status)}>{task.status}</Badge></td>
                   <td>
-                    <button className="button table-action" type="button" disabled={task.status === "Done"} onClick={() => markTaskDone(task.guideId)}>
-                      Mark done
-                    </button>
+                    <div className="row-actions">
+                      <button className="button table-action" type="button" disabled={task.status === "Done"} onClick={() => markDone(task.id, task.title)}>
+                        Mark done
+                      </button>
+                      {task.status === "Overdue" || task.status === "Due today" ? (
+                        <button className="button table-action ghost" type="button" onClick={() => snooze(task.id, task.title)}>
+                          Snooze
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        )}
       </Card>
 
       <Card>
@@ -835,31 +946,39 @@ function TasksPage(): JSX.Element {
           <span>Recommended follow-ups</span>
         </div>
         <ul className="focus-list">
-          {taskRows.filter((task) => task.status !== "Done").slice(0, 3).map((task) => (
-            <li key={task.guideId}>{task.title} for {task.account}.</li>
+          {state.tasks.filter((task) => task.status !== "Done").slice(0, 3).map((task) => (
+            <li key={task.id}>{task.title} for {task.account}.</li>
           ))}
         </ul>
       </Card>
 
       {isNewTaskOpen ? (
-        <div className="demo-modal-backdrop">
-          <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title" data-guide-id="task-form-modal">
+        <div className="demo-modal-backdrop" onClick={() => setIsNewTaskOpen(false)}>
+          <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-title" data-guide-id="task-form-modal" onClick={(event) => event.stopPropagation()}>
             <h3 id="task-modal-title">New task</h3>
             <label>
               <span>Task</span>
-              <input className="input" data-guide-id="task-form-title" readOnly value={demoTask.title} />
+              <input className="input" data-guide-id="task-form-title" value={taskForm.title} onChange={(event) => setTaskForm((current) => ({ ...current, title: event.target.value }))} />
             </label>
             <label>
               <span>Account</span>
-              <input className="input" data-guide-id="task-form-account" readOnly value={demoTask.account} />
+              <input className="input" data-guide-id="task-form-account" value={taskForm.account} onChange={(event) => setTaskForm((current) => ({ ...current, account: event.target.value }))} />
             </label>
             <label>
               <span>Due</span>
-              <input className="input" data-guide-id="task-form-due" readOnly value={demoTask.due} />
+              <input className="input" data-guide-id="task-form-due" value={taskForm.due} onChange={(event) => setTaskForm((current) => ({ ...current, due: event.target.value }))} />
+            </label>
+            <label>
+              <span>Priority</span>
+              <select className="select" data-guide-id="task-form-priority" value={taskForm.priority} onChange={(event) => setTaskForm((current) => ({ ...current, priority: event.target.value as TaskPriority }))}>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
             </label>
             <div className="modal-actions">
               <button className="button" type="button" onClick={() => setIsNewTaskOpen(false)}>Cancel</button>
-              <button className="button primary" data-guide-id="task-form-save" type="button" onClick={saveDemoTask}>Save task</button>
+              <button className="button primary" data-guide-id="task-form-save" type="button" onClick={saveTask}>Save task</button>
             </div>
           </section>
         </div>
@@ -869,13 +988,26 @@ function TasksPage(): JSX.Element {
 }
 
 function ReportsPage(): JSX.Element {
+  const { state } = useCrm();
   const [reportType, setReportType] = useState("Pipeline report");
   const [dateRange, setDateRange] = useState("This quarter");
   const [team, setTeam] = useState("All sales reps");
   const [generatedReport, setGeneratedReport] = useState("No report generated yet.");
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  const openDeals = state.deals.filter((deal) => deal.stage !== "Won");
+  const weightedForecast = state.deals.reduce((sum, deal) => sum + (deal.amount * deal.probability) / 100, 0);
+  const averageDealSize = openDeals.length > 0 ? openDeals.reduce((sum, deal) => sum + deal.amount, 0) / openDeals.length : 0;
 
   const generateReport = () => {
-    setGeneratedReport(`${reportType} generated for ${team.toLowerCase()} across ${dateRange.toLowerCase()}.`);
+    if (isGenerating) {
+      return;
+    }
+    setIsGenerating(true);
+    window.setTimeout(() => {
+      setGeneratedReport(`${reportType} generated for ${team.toLowerCase()} across ${dateRange.toLowerCase()}.`);
+      setIsGenerating(false);
+    }, 750);
   };
 
   return (
@@ -908,13 +1040,15 @@ function ReportsPage(): JSX.Element {
               <option>Enterprise team</option>
             </select>
           </label>
-          <button className="button primary" data-guide-id="reports-generate" type="button" onClick={generateReport}>Generate report</button>
+          <button className="button primary" data-guide-id="reports-generate" type="button" onClick={generateReport} disabled={isGenerating}>
+            {isGenerating ? <><span className="button-spinner" aria-hidden="true" />Generating…</> : "Generate report"}
+          </button>
         </div>
       </Card>
 
       <div className="stats-grid report-stats">
-        <StatCard guideId="reports-forecasted-revenue" label="Forecasted revenue" value={reportType === "Forecast report" ? "$244K" : "$206K"} detail="Weighted by probability" />
-        <StatCard guideId="reports-average-deal-size" label="Average deal size" value="$72.5K" detail="Across open pipeline" />
+        <StatCard guideId="reports-forecasted-revenue" label="Forecasted revenue" value={formatCompactCurrency(weightedForecast)} detail="Weighted by probability" />
+        <StatCard guideId="reports-average-deal-size" label="Average deal size" value={formatCompactCurrency(averageDealSize)} detail="Across open pipeline" />
         <StatCard guideId="reports-win-rate" label="Win rate" value={team === "Enterprise team" ? "36%" : "31%"} detail="Trailing 90 days" />
       </div>
 
@@ -983,84 +1117,94 @@ function SettingsPage(): JSX.Element {
 }
 
 function ProfileSettings(): JSX.Element {
+  const { state, updateProfile } = useCrm();
+  const { toast } = useToast();
+  const [name, setName] = useState(state.profile.name);
+  const [email, setEmail] = useState(state.profile.email);
+  const [timezone, setTimezone] = useState(state.profile.timezone);
+  const [saveMessage, setSaveMessage] = useState("");
+
+  const saveProfile = () => {
+    updateProfile({ name: name.trim() || state.profile.name, email, timezone });
+    setSaveMessage("Profile saved.");
+    toast({ tone: "success", title: "Profile saved", message: "Your profile changes were saved." });
+  };
+
   return (
     <div className="settings-content">
       <h3>Profile</h3>
       <label>
         <span>Name</span>
-        <input className="input" data-guide-id="settings-profile-name" readOnly value="Maya Patel" />
+        <input className="input" data-guide-id="settings-profile-name" value={name} onChange={(event) => { setName(event.target.value); setSaveMessage(""); }} />
       </label>
       <label>
         <span>Email</span>
-        <input className="input" data-guide-id="settings-profile-email" readOnly value="maya@nimbus.example" />
+        <input className="input" data-guide-id="settings-profile-email" value={email} onChange={(event) => { setEmail(event.target.value); setSaveMessage(""); }} />
       </label>
       <label>
         <span>Timezone</span>
-        <select className="select" data-guide-id="settings-profile-timezone" defaultValue="Pacific Time">
+        <select className="select" data-guide-id="settings-profile-timezone" value={timezone} onChange={(event) => { setTimezone(event.target.value); setSaveMessage(""); }}>
           <option>Pacific Time</option>
+          <option>Mountain Time</option>
+          <option>Central Time</option>
+          <option>Eastern Time</option>
         </select>
       </label>
-      <button className="button primary" data-guide-id="settings-save-profile" type="button">Save profile</button>
+      <button className="button primary" data-guide-id="settings-save-profile" type="button" onClick={saveProfile}>Save profile</button>
+      {saveMessage.length > 0 ? <p className="settings-save-message" role="status">{saveMessage}</p> : null}
     </div>
   );
 }
 
 function TeamSettings(): JSX.Element {
-  const [members, setMembers] = useState([
-    { name: "Maya Patel", guideId: "settings-team-maya-patel" },
-    { name: "Owen Brooks", guideId: "settings-team-owen-brooks" },
-    { name: "Ava Stone", guideId: "settings-team-ava-stone" }
-  ]);
+  const { state, inviteTeammate } = useCrm();
+  const { toast } = useToast();
 
-  const inviteTeammate = () => {
-    setMembers((currentMembers) =>
-      currentMembers.some((member) => member.guideId === "settings-team-noah-kim")
-        ? currentMembers
-        : [...currentMembers, { name: "Noah Kim", guideId: "settings-team-noah-kim" }]
-    );
+  const invite = () => {
+    if (state.team.some((member) => member.name === "Noah Kim")) {
+      toast({ tone: "info", title: "Already on the team", message: "Noah Kim is already a member." });
+      return;
+    }
+    inviteTeammate({ name: "Noah Kim", role: "Sales" });
+    toast({ tone: "success", title: "Invite sent", message: "Noah Kim was invited to the workspace." });
   };
 
   return (
     <div className="settings-content">
       <h3>Team</h3>
       <div className="member-list">
-        {members.map((member) => (
-          <div className="member-row" data-guide-id={member.guideId} key={member.name}>
+        {state.team.map((member) => (
+          <div className="member-row" data-guide-id={member.guideId} key={member.guideId}>
             <span>{member.name}</span>
-            <Badge tone="gray">Sales</Badge>
+            <Badge tone="gray">{member.role}</Badge>
           </div>
         ))}
       </div>
-      <button className="button" data-guide-id="settings-invite-teammate" type="button" onClick={inviteTeammate}>Invite teammate</button>
+      <button className="button" data-guide-id="settings-invite-teammate" type="button" onClick={invite}>Invite teammate</button>
     </div>
   );
 }
 
 function NotificationSettings(): JSX.Element {
-  const [settings, setSettings] = useState(initialNotificationSettings);
+  const { state, toggleNotification } = useCrm();
+  const { toast } = useToast();
   const [saveMessage, setSaveMessage] = useState("");
-
-  const toggleSetting = (guideId: string) => {
-    setSettings((currentSettings) =>
-      currentSettings.map((setting) =>
-        setting.guideId === guideId ? { ...setting, enabled: !setting.enabled } : setting
-      )
-    );
-    setSaveMessage("");
-  };
 
   return (
     <div className="settings-content">
       <h3>Notifications</h3>
       <div className="toggle-list">
-        {settings.map((setting) => (
+        {state.notificationSettings.map((setting) => (
           <button
             aria-pressed={setting.enabled}
             className="toggle-row"
             data-guide-id={setting.guideId}
             key={setting.label}
             type="button"
-            onClick={() => toggleSetting(setting.guideId)}
+            onClick={() => {
+              toggleNotification(setting.guideId);
+              setSaveMessage("");
+            }}
           >
             <span>{setting.label}</span>
             <Badge tone={setting.enabled ? "green" : "gray"}>{setting.enabled ? "On" : "Off"}</Badge>
@@ -1071,7 +1215,10 @@ function NotificationSettings(): JSX.Element {
         className="button primary"
         data-guide-id="settings-save-notifications"
         type="button"
-        onClick={() => setSaveMessage("Notification preferences saved.")}
+        onClick={() => {
+          setSaveMessage("Notification preferences saved.");
+          toast({ tone: "success", title: "Preferences saved", message: "Your notification settings were updated." });
+        }}
       >
         Save notification preferences
       </button>
@@ -1081,40 +1228,30 @@ function NotificationSettings(): JSX.Element {
 }
 
 function IntegrationSettings(): JSX.Element {
-  const [integrations, setIntegrations] = useState<Array<{
-    name: string;
-    status: IntegrationStatus;
-    guideId: string;
-    actionGuideId: string;
-    actionLabel: string;
-  }>>([
-    { name: "Slack", status: "Not connected", guideId: "settings-integration-slack", actionGuideId: "settings-connect-slack", actionLabel: "Connect" },
-    { name: "Gmail", status: "Connected", guideId: "settings-integration-gmail", actionGuideId: "settings-manage-gmail", actionLabel: "Manage" },
-    { name: "HubSpot Import", status: "Not connected", guideId: "settings-integration-hubspot-import", actionGuideId: "settings-run-hubspot-import", actionLabel: "Run import" }
-  ]);
+  const { state, activateIntegration } = useCrm();
+  const { toast } = useToast();
 
-  const activateIntegration = (name: string) => {
-    setIntegrations((currentIntegrations) =>
-      currentIntegrations.map((integration) =>
-        integration.name === name
-          ? { ...integration, status: "Connected", actionLabel: integration.name === "Gmail" ? "Manage" : "Connected" }
-          : integration
-      )
-    );
+  const handleIntegrationAction = (name: string, status: string) => {
+    if (status === "Connected") {
+      toast({ tone: "info", title: `${name} settings`, message: `Managing your ${name} connection.` });
+      return;
+    }
+    activateIntegration(name);
+    toast({ tone: "success", title: `${name} connected`, message: `${name} is now syncing with Nimbus.` });
   };
 
   return (
     <div className="settings-content">
       <h3>Integrations</h3>
       <div className="integration-grid">
-        {integrations.map((integration) => (
+        {state.integrations.map((integration) => (
           <div className="integration-card" data-guide-id={integration.guideId} key={integration.name}>
             <div>
               <strong>{integration.name}</strong>
               <p>{integration.status === "Connected" ? "Syncing CRM activity into the workspace." : "Available for guided setup in this demo."}</p>
             </div>
             <Badge tone={integration.status === "Connected" ? "green" : "gray"}>{integration.status}</Badge>
-            <button className="button" data-guide-id={integration.actionGuideId} type="button" onClick={() => activateIntegration(integration.name)}>{integration.actionLabel}</button>
+            <button className="button" data-guide-id={integration.actionGuideId} type="button" onClick={() => handleIntegrationAction(integration.name, integration.status)}>{integration.actionLabel}</button>
           </div>
         ))}
       </div>
