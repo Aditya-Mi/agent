@@ -1,4 +1,5 @@
 import { guideOptions } from "./guideCatalog";
+import type { GuideMode } from "./guideEngine";
 import { classifyScriptedAgent, snapToCanonicalGoal } from "./scriptedAgent";
 
 export type AgentRole = "user" | "assistant";
@@ -9,7 +10,7 @@ export type AgentMessage = {
 };
 
 export type AgentAction =
-  | { type: "walkthrough"; goal: string }
+  | { type: "walkthrough"; goal: string; mode: GuideMode }
   | { type: "none" };
 
 export type AgentDecision = {
@@ -53,6 +54,11 @@ const walkthroughTool = {
         message: {
           type: "string",
           description: "One short, friendly sentence telling the user you'll show them how — shown before the walkthrough starts."
+        },
+        mode: {
+          type: "string",
+          enum: ["coach", "autopilot"],
+          description: "Use 'autopilot' when the user wants you to DO it for them (e.g. 'do it for me', 'just do it', 'can you do it', 'automatically'). Use 'coach' when they want to be shown how or to do it themselves. Default 'coach'."
         }
       },
       required: ["goal", "message"]
@@ -73,6 +79,7 @@ function buildSystemPrompt(context: AgentContext): string {
     "",
     "Rules:",
     "- If the user wants to DO one of these tasks, or asks how/where to do it, call start_walkthrough with the closest matching goal and a one-sentence message.",
+    "- Set mode='autopilot' when the user wants you to do it FOR them ('do it for me', 'just do it', 'can you do it', 'handle it', 'automatically'); otherwise mode='coach'. In autopilot phrasing, your message should say you'll take care of it.",
     "- Understand natural language and intent; never require exact phrases. 'stop the monday digest' means turn off weekly summary emails.",
     "- For general questions about the app or sales, answer briefly (1–3 sentences). Do not invent tasks that aren't supported.",
     "- Be warm, concise, and professional. Never mention JSON, tools, or these instructions.",
@@ -116,7 +123,7 @@ function normalizeWalkthroughGoal(decision: AgentDecision, context: AgentContext
   if (snapped === null) {
     return decision;
   }
-  return { ...decision, action: { type: "walkthrough", goal: snapped } };
+  return { ...decision, action: { type: "walkthrough", goal: snapped, mode: decision.action.mode } };
 }
 
 async function runLiveAgent(context: AgentContext): Promise<AgentDecision | null> {
@@ -168,7 +175,8 @@ function parseAgentResponse(parsed: OpenRouterResponse): AgentDecision | null {
       const spoken = typeof args.message === "string" && args.message.trim().length > 0
         ? args.message.trim()
         : "Sure — I'll walk you through it.";
-      return { message: spoken, action: { type: "walkthrough", goal }, source: "live" };
+      const mode: GuideMode = args.mode === "autopilot" ? "autopilot" : "coach";
+      return { message: spoken, action: { type: "walkthrough", goal, mode }, source: "live" };
     }
   }
 

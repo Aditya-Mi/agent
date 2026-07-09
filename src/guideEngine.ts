@@ -42,8 +42,11 @@ export type GuideCompletedStep = {
 
 export type GuideSessionStatus = "idle" | "thinking" | "guiding" | "transitioning" | "done" | "blocked" | "error";
 
+export type GuideMode = "coach" | "autopilot";
+
 export type GuideSessionState = {
   status: GuideSessionStatus;
+  mode: GuideMode;
   goal: string;
   currentStep: GuideBrainContinueResult | null;
   completedSteps: GuideCompletedStep[];
@@ -57,6 +60,7 @@ export const guideSettleDelayMs = 450;
 export function createInitialGuideState(): GuideSessionState {
   return {
     status: "idle",
+    mode: "coach",
     goal: "",
     currentStep: null,
     completedSteps: [],

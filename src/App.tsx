@@ -4,6 +4,7 @@ import type { JSX } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { BarChart3, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sun, Users } from "lucide-react";
 import { GuideWidget } from "./GuideWidget";
+import { AutopilotCursor } from "./AutopilotCursor";
 import { useTheme } from "./useTheme";
 import type { GuideBrain, GuideSessionState } from "./guideEngine";
 import { GuideOverlay } from "./guideOverlay";
@@ -268,6 +269,7 @@ function AppRoot(): JSX.Element {
         onTargetClick={() => guide.completeCurrentStep("click")}
         allowInteractionWithin=".guide-widget, .reset-demo-button"
       />
+      <AutopilotCursor state={guide.state} />
     </BrowserRouter>
   );
 }

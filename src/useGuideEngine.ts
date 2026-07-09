@@ -12,6 +12,7 @@ import type {
   GuideBrainResult,
   GuideCompletedStep,
   GuideExpectedAction,
+  GuideMode,
   GuideSessionState,
 } from "./guideEngine";
 import { findGuideTarget } from "./guideOverlay";
@@ -28,7 +29,7 @@ export function useGuideEngine(options: {
 }): {
   state: GuideSessionState;
   overlayStep: GuideOverlayStep | null;
-  start: (goal: string) => void;
+  start: (goal: string, mode?: GuideMode) => void;
   stop: () => void;
   completeCurrentStep: (action?: GuideExpectedAction) => void;
   handleMissingTarget: (targetId: string) => void;
@@ -36,6 +37,7 @@ export function useGuideEngine(options: {
   const [state, setState] = useState<GuideSessionState>(() => createInitialGuideState());
   const stateRef = useRef(state);
   const requestIdRef = useRef(0);
+  const modeRef = useRef<GuideMode>("coach");
   const settleTimerRef = useRef<number | null>(null);
   const requestNextStep = options.requestNextStep;
   const settleDelayMs = options.settleDelayMs ?? guideSettleDelayMs;
@@ -62,6 +64,7 @@ export function useGuideEngine(options: {
         if (findGuideTarget(result.targetId) === null) {
           commitState({
             status: "blocked",
+            mode: modeRef.current,
             goal,
             currentStep: null,
             completedSteps,
@@ -74,6 +77,7 @@ export function useGuideEngine(options: {
 
         commitState({
           status: "guiding",
+          mode: modeRef.current,
           goal,
           currentStep: result,
           completedSteps,
@@ -87,6 +91,7 @@ export function useGuideEngine(options: {
       if (result.status === "done") {
         commitState({
           status: "done",
+          mode: modeRef.current,
           goal,
           currentStep: null,
           completedSteps,
@@ -99,6 +104,7 @@ export function useGuideEngine(options: {
 
       commitState({
         status: "blocked",
+        mode: modeRef.current,
         goal,
         currentStep: null,
         completedSteps,
@@ -122,6 +128,7 @@ export function useGuideEngine(options: {
 
         commitState({
           status: "error",
+          mode: modeRef.current,
           goal: request.goal,
           currentStep: null,
           completedSteps: request.completedSteps,
@@ -135,10 +142,11 @@ export function useGuideEngine(options: {
   );
 
   const start = useCallback(
-    (goal: string) => {
+    (goal: string, mode: GuideMode = "coach") => {
       const normalizedGoal = normalizeGoal(goal);
       const requestId = requestIdRef.current + 1;
       requestIdRef.current = requestId;
+      modeRef.current = mode;
       clearSettleTimer();
 
       if (normalizedGoal.length === 0) {
@@ -153,6 +161,7 @@ export function useGuideEngine(options: {
       const snapshot = collectGuideSnapshot();
       commitState({
         status: "thinking",
+        mode,
         goal: normalizedGoal,
         currentStep: null,
         completedSteps: [],
@@ -173,6 +182,7 @@ export function useGuideEngine(options: {
 
   const stop = useCallback(() => {
     requestIdRef.current += 1;
+    modeRef.current = "coach";
     clearSettleTimer();
     commitState(createInitialGuideState());
   }, [clearSettleTimer, commitState]);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, JSX } from "react";
 import { useLocation } from "react-router-dom";
 import { ArrowRight, Check, Send, Sparkles, X } from "lucide-react";
-import type { GuideSessionState } from "./guideEngine";
+import type { GuideMode, GuideSessionState } from "./guideEngine";
 import { getSuggestedPrompts, runAgent } from "./agent";
 import type { AgentMessage } from "./agent";
 
@@ -36,7 +36,7 @@ const routeLabels: Record<string, string> = {
 
 export function GuideWidget(props: {
   state: GuideSessionState;
-  onStart: (goal: string) => void;
+  onStart: (goal: string, mode?: GuideMode) => void;
   onStop: () => void;
 }): JSX.Element {
   const location = useLocation();
@@ -45,6 +45,7 @@ export function GuideWidget(props: {
   const [input, setInput] = useState("");
   const [awaiting, setAwaiting] = useState(false);
   const [phaseIndex, setPhaseIndex] = useState(0);
+  const [preferredMode, setPreferredMode] = useState<GuideMode>("coach");
   const streamTimerRef = useRef<number | null>(null);
   const resetTimerRef = useRef<number | null>(null);
   const prevStatusRef = useRef<GuideSessionState["status"]>(props.state.status);
@@ -101,14 +102,17 @@ export function GuideWidget(props: {
         setAwaiting(false);
         streamAgentMessage(decision.message);
         if (decision.action.type === "walkthrough") {
+          const action = decision.action;
+          // Explicit "do it for me" wins; otherwise honor the toggle.
+          const mode: GuideMode = action.mode === "autopilot" ? "autopilot" : preferredMode;
           window.setTimeout(() => {
-            props.onStart(decision.action.type === "walkthrough" ? decision.action.goal : "");
+            props.onStart(action.goal, mode);
             setIsOpen(false);
           }, 1150);
         }
       });
     },
-    [awaiting, messages, location.pathname, streamAgentMessage, props]
+    [awaiting, messages, location.pathname, streamAgentMessage, preferredMode, props]
   );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -241,6 +245,25 @@ export function GuideWidget(props: {
             ) : null}
           </div>
 
+          <div className="mode-toggle" role="group" aria-label="Walkthrough mode">
+            <button
+              type="button"
+              className={preferredMode === "coach" ? "mode-option active" : "mode-option"}
+              aria-pressed={preferredMode === "coach"}
+              onClick={() => setPreferredMode("coach")}
+            >
+              Show me
+            </button>
+            <button
+              type="button"
+              className={preferredMode === "autopilot" ? "mode-option active" : "mode-option"}
+              aria-pressed={preferredMode === "autopilot"}
+              onClick={() => setPreferredMode("autopilot")}
+            >
+              Do it for me
+            </button>
+          </div>
+
           <form className="guide-goal-form" onSubmit={handleSubmit}>
             <input
               aria-label="Message Nimbus AI"
@@ -257,10 +280,13 @@ export function GuideWidget(props: {
       ) : null}
 
       {!isOpen && guideActive ? (
-        <div className="guide-hud" role="status">
+        <div className={`guide-hud ${props.state.mode === "autopilot" ? "autopilot" : ""}`} role="status">
           <AgentAvatar mode={avatarMode} compact />
           <div className="guide-hud-body">
-            <strong>{hudTitle(props.state)}</strong>
+            <strong>
+              {props.state.mode === "autopilot" ? <span className="hud-tag">Autopilot</span> : null}
+              {hudTitle(props.state)}
+            </strong>
             <p>{hudText(props.state)}</p>
           </div>
           <button className="guide-hud-stop" type="button" aria-label="Stop walkthrough" onClick={stopGuide}>
@@ -320,15 +346,16 @@ function agentSubtitle(mode: AvatarMode, state: GuideSessionState): string {
 }
 
 function hudTitle(state: GuideSessionState): string {
+  const autopilot = state.mode === "autopilot";
   switch (state.status) {
     case "guiding":
-      return "Follow the highlight";
+      return autopilot ? "Doing it for you" : "Follow the highlight";
     case "thinking":
       return "Thinking…";
     case "transitioning":
       return "Checking the page…";
     default:
-      return "Guiding you";
+      return autopilot ? "Working on it" : "Guiding you";
   }
 }
 

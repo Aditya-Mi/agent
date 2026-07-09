@@ -11,14 +11,17 @@ export function snapToCanonicalGoal(text: string): string | null {
   return key === null ? null : guideGoalByKey[key];
 }
 
+const autopilotIntent = /\b(do it for me|just do it|do it automatically|can you do it|could you do it|handle it|take care of it|for me|automatically)\b/i;
+
 export function classifyScriptedAgent(rawMessage: string): AgentDecision {
   const message = normalize(rawMessage);
   const key = classifyGuideKey(message);
 
   if (key !== null) {
+    const mode = autopilotIntent.test(message) ? "autopilot" : "coach";
     return {
-      message: friendlyLaunchMessage(key),
-      action: { type: "walkthrough", goal: guideGoalByKey[key] },
+      message: mode === "autopilot" ? autopilotLaunchMessage(key) : friendlyLaunchMessage(key),
+      action: { type: "walkthrough", goal: guideGoalByKey[key], mode },
       source: "scripted"
     };
   }
@@ -45,6 +48,20 @@ export function classifyScriptedAgent(rawMessage: string): AgentDecision {
     action: { type: "none" },
     source: "scripted"
   };
+}
+
+function autopilotLaunchMessage(key: GuideOptionKey): string {
+  const labels: Record<GuideOptionKey, string> = {
+    weekly_summary: "turn off the weekly summary emails",
+    add_contact: "add the contact",
+    move_deal: "move that deal to Negotiation",
+    search_contacts: "open contact search",
+    generate_report: "generate the report",
+    invite_teammate: "invite a teammate",
+    connect_slack: "connect Slack",
+    create_task: "create the task"
+  };
+  return `On it — I'll ${labels[key]} for you. Watch along.`;
 }
 
 function friendlyLaunchMessage(key: GuideOptionKey): string {
