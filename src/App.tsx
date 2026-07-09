@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { JSX } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sun, Users, Zap } from "lucide-react";
+import { Activity, BarChart3, Check, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sparkles, Sun, Users, Zap } from "lucide-react";
 import { GuideWidget } from "./GuideWidget";
 import { AutopilotCursor } from "./AutopilotCursor";
 import { useTheme } from "./useTheme";
@@ -17,6 +17,7 @@ import type { ContactDraft, ContactStatus, CrmState, DealStage, TaskPriority, Ta
 import { ToastProvider, useToast } from "./toast";
 import { GuideAnalyticsProvider, flowsByVolume, summarize, topQuestions, useGuideAnalytics } from "./guideAnalytics";
 import { CommandPalette } from "./CommandPalette";
+import { OnboardingProvider, useOnboarding } from "./onboarding";
 
 declare global {
   interface Window {
@@ -209,9 +210,11 @@ function App(): JSX.Element {
   return (
     <CrmProvider>
       <GuideAnalyticsProvider>
-        <ToastProvider>
-          <AppRoot />
-        </ToastProvider>
+        <OnboardingProvider>
+          <ToastProvider>
+            <AppRoot />
+          </ToastProvider>
+        </OnboardingProvider>
       </GuideAnalyticsProvider>
     </CrmProvider>
   );
@@ -220,6 +223,7 @@ function App(): JSX.Element {
 function AppRoot(): JSX.Element {
   const crm = useCrm();
   const analytics = useGuideAnalytics();
+  const onboarding = useOnboarding();
   const [guideBrain, setGuideBrain] = useState<GuideBrain>(() =>
     createLlmGuideBrain({
       endpoint: import.meta.env.VITE_GUIDE_LLM_ENDPOINT,
@@ -246,9 +250,10 @@ function AppRoot(): JSX.Element {
     guide.stop();
     crm.reset();
     analytics.reset();
+    onboarding.reset();
     loadedSurfaces.clear();
     setDemoResetKey((currentKey) => currentKey + 1);
-  }, [guide.stop, crm.reset, analytics.reset]);
+  }, [guide.stop, crm.reset, analytics.reset, onboarding.reset]);
 
   // Live telemetry: record walkthrough starts + completions into adoption analytics.
   // Detect a session start by any inactive->active transition (thinking/guiding may be
@@ -266,8 +271,9 @@ function AppRoot(): JSX.Element {
       analytics.recordStart(guide.state.goal, guide.state.mode);
     } else if (current === "done") {
       analytics.recordComplete(guide.state.goal);
+      onboarding.completeByGoal(guide.state.goal);
     }
-  }, [guide.state.status, guide.state.goal, guide.state.mode, analytics]);
+  }, [guide.state.status, guide.state.goal, guide.state.mode, analytics, onboarding]);
 
   useEffect(() => {
     window.__collectGuideSnapshot = collectGuideSnapshot;
@@ -429,6 +435,55 @@ function ProgressBar(props: { value: number }): JSX.Element {
   );
 }
 
+function OnboardingChecklist(): JSX.Element | null {
+  const onboarding = useOnboarding();
+  if (onboarding.state.dismissed) {
+    return null;
+  }
+  const { steps, completeCount, allDone } = onboarding;
+
+  return (
+    <Card className="onboarding-card" guideId="onboarding">
+      <div className="card-heading">
+        <div>
+          <span className="onboarding-eyebrow"><Sparkles size={13} aria-hidden="true" /> Welcome to Nimbus</span>
+          <h3>{allDone ? "You're all set! 🎉" : "Get started in a few clicks"}</h3>
+        </div>
+        <button className="onboarding-dismiss" type="button" aria-label="Dismiss getting started" onClick={onboarding.dismiss}>×</button>
+      </div>
+
+      <div className="onboarding-progress">
+        <div className="progress"><span className="progress-fill" style={{ width: `${(completeCount / steps.length) * 100}%` }} /></div>
+        <span>{completeCount} of {steps.length}</span>
+      </div>
+
+      {allDone ? (
+        <p className="onboarding-complete">Your workspace is ready. Ask the assistant anytime — it can guide you or do things for you.</p>
+      ) : (
+        <div className="onboarding-steps">
+          {steps.map((step) => {
+            const done = onboarding.state.done.includes(step.key);
+            return (
+              <div className={done ? "onboarding-step done" : "onboarding-step"} key={step.key}>
+                <span className="onboarding-check" aria-hidden="true">{done ? <Check size={14} /> : null}</span>
+                <div className="onboarding-step-text">
+                  <strong>{step.label}</strong>
+                  <span>{step.description}</span>
+                </div>
+                {done ? (
+                  <span className="onboarding-badge">Done</span>
+                ) : (
+                  <button className="button" type="button" onClick={() => window.__startGuideSession?.(step.goal)}>Show me</button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function DashboardPage(): JSX.Element {
   const { state } = useCrm();
   const { deals, tasks, activities } = state;
@@ -454,6 +509,8 @@ function DashboardPage(): JSX.Element {
   return (
     <div className="page">
       <PageHeader eyebrow="Dashboard" title={`Good morning, ${state.profile.name.split(" ")[0]}`} description="Track pipeline health, active work, and recent customer movement." />
+
+      <OnboardingChecklist />
 
       <Card className="insights-card" guideId="dashboard-insights">
         <div className="card-heading">

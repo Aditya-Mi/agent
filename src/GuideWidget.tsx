@@ -7,6 +7,7 @@ import { getSuggestedPrompts, runAgent } from "./agent";
 import type { AgentMessage } from "./agent";
 import { useCrm } from "./crmStore";
 import { useGuideAnalytics } from "./guideAnalytics";
+import { useOptionalOnboarding } from "./onboarding";
 
 type ChatMessage = {
   id: string;
@@ -44,6 +45,7 @@ export function GuideWidget(props: {
   const location = useLocation();
   const { setContactDraft } = useCrm();
   const { recordQuestion } = useGuideAnalytics();
+  const onboarding = useOptionalOnboarding();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([initialMessage]);
   const [input, setInput] = useState("");
@@ -126,6 +128,13 @@ export function GuideWidget(props: {
     event.preventDefault();
     send(input);
   };
+
+  // Once the user engages the assistant at all, retire the first-run nudge.
+  useEffect(() => {
+    if ((isOpen || guideActive) && onboarding && !onboarding.state.welcomed) {
+      onboarding.markWelcomed();
+    }
+  }, [isOpen, guideActive, onboarding]);
 
   // Let the command palette (or anything) hand a query to the agent.
   useEffect(() => {
@@ -297,6 +306,18 @@ export function GuideWidget(props: {
         </section>
       ) : null}
 
+      {!isOpen && !guideActive && onboarding && !onboarding.state.welcomed ? (
+        <button
+          className="guide-nudge"
+          type="button"
+          onClick={() => { onboarding.markWelcomed(); setIsOpen(true); }}
+        >
+          <span className="guide-nudge-wave" aria-hidden="true">👋</span>
+          <span>New here? I can guide you through anything — or do it for you.</span>
+          <span className="guide-nudge-dismiss" role="button" aria-label="Dismiss" onClick={(event) => { event.stopPropagation(); onboarding.markWelcomed(); }}>×</span>
+        </button>
+      ) : null}
+
       {!isOpen && guideActive ? (
         <div className={`guide-hud ${props.state.mode === "autopilot" ? "autopilot" : ""}`} role="status">
           <AgentAvatar mode={avatarMode} compact />
@@ -319,7 +340,7 @@ export function GuideWidget(props: {
         aria-label={isOpen ? "Close Nimbus AI" : "Open Nimbus AI"}
         aria-controls="ai-guide-chat-panel"
         aria-expanded={isOpen}
-        onClick={() => setIsOpen((current) => !current)}
+        onClick={() => { onboarding?.markWelcomed(); setIsOpen((current) => !current); }}
       >
         <AgentAvatar mode={isOpen ? "idle" : avatarMode} fab />
         <span className="guide-widget-presence" aria-hidden="true" />
