@@ -127,6 +127,17 @@ export function GuideWidget(props: {
     send(input);
   };
 
+  // Let the command palette (or anything) hand a query to the agent.
+  useEffect(() => {
+    window.__askNimbus = (text: string) => {
+      setIsOpen(true);
+      send(text);
+    };
+    return () => {
+      delete window.__askNimbus;
+    };
+  }, [send]);
+
   // Phase cycling while awaiting the agent.
   useEffect(() => {
     if (!awaiting) {

@@ -16,6 +16,7 @@ import { CrmProvider, dealStages, formatCompactCurrency, formatCurrency, useCrm 
 import type { ContactDraft, ContactStatus, CrmState, DealStage, TaskPriority, TaskStatus } from "./crmStore";
 import { ToastProvider, useToast } from "./toast";
 import { GuideAnalyticsProvider, flowsByVolume, summarize, topQuestions, useGuideAnalytics } from "./guideAnalytics";
+import { CommandPalette } from "./CommandPalette";
 
 declare global {
   interface Window {
@@ -24,6 +25,7 @@ declare global {
     __startGuideSession?: (goal: string) => void;
     __stopGuideSession?: () => void;
     __getGuideSessionState?: () => GuideSessionState;
+    __askNimbus?: (text: string) => void;
   }
 }
 
@@ -228,6 +230,18 @@ function AppRoot(): JSX.Element {
   const requestNextGuideStep = useCallback<GuideBrain>((request) => guideBrainRef.current(request), []);
   const guide = useGuideEngine({ requestNextStep: requestNextGuideStep });
   const [demoResetKey, setDemoResetKey] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   const resetDemo = useCallback(() => {
     guide.stop();
     crm.reset();
@@ -276,7 +290,7 @@ function AppRoot(): JSX.Element {
 
   return (
     <BrowserRouter>
-      <AppShell key={demoResetKey} onResetDemo={resetDemo}>
+      <AppShell key={demoResetKey} onResetDemo={resetDemo} onOpenSearch={() => setPaletteOpen(true)}>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/contacts" element={<ContactsPage />} />
@@ -297,11 +311,12 @@ function AppRoot(): JSX.Element {
         allowInteractionWithin=".guide-widget, .reset-demo-button"
       />
       <AutopilotCursor state={guide.state} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </BrowserRouter>
   );
 }
 
-function AppShell(props: { children: ReactNode; onResetDemo: () => void }): JSX.Element {
+function AppShell(props: { children: ReactNode; onResetDemo: () => void; onOpenSearch: () => void }): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
@@ -351,10 +366,11 @@ function AppShell(props: { children: ReactNode; onResetDemo: () => void }): JSX.
             <p>{meta.description}</p>
           </div>
           <div className="topbar-actions">
-            <label className="search-box">
+            <button className="search-box" type="button" data-guide-id="top-search" onClick={props.onOpenSearch} aria-label="Search or ask Nimbus AI (Command K)">
               <Search size={17} aria-hidden="true" />
-              <input data-guide-id="top-search" type="search" placeholder="Search contacts, deals, tasks" aria-label="Search contacts, deals, tasks" />
-            </label>
+              <span className="search-box-placeholder">Search or ask AI…</span>
+              <kbd className="search-box-kbd">⌘K</kbd>
+            </button>
             <button className="button ghost reset-demo-button" data-guide-id="demo-reset" type="button" onClick={resetDemo}>
               Reset demo
             </button>
