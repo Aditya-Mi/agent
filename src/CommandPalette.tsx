@@ -67,6 +67,8 @@ export function CommandPalette(props: { open: boolean; onClose: () => void }): J
       list.push({ id: `action-${option.key}`, group: "Actions", label: option.label, hint: `Guide · ${option.route}`, icon: Sparkles, keywords: `${option.label} ${option.detail} ${option.goal} do action guide`, run: ask(option.goal) });
     }
 
+    list.push({ id: "presenter", group: "Actions", label: "Presenter mode", hint: "Golden-path demo scenarios · ⌘.", icon: Sparkles, keywords: "presenter demo scenarios pitch mode", run: () => { window.__togglePresenter?.(); props.onClose(); } });
+
     const filtered = list.filter((item) => matches(query, `${item.label} ${item.hint ?? ""} ${item.keywords}`));
 
     if (query.trim().length > 0) {

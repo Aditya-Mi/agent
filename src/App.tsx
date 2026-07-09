@@ -18,6 +18,7 @@ import { ToastProvider, useToast } from "./toast";
 import { GuideAnalyticsProvider, flowsByVolume, summarize, topQuestions, useGuideAnalytics } from "./guideAnalytics";
 import { CommandPalette } from "./CommandPalette";
 import { OnboardingProvider, useOnboarding } from "./onboarding";
+import { PresenterMode } from "./PresenterMode";
 
 declare global {
   interface Window {
@@ -27,6 +28,7 @@ declare global {
     __stopGuideSession?: () => void;
     __getGuideSessionState?: () => GuideSessionState;
     __askNimbus?: (text: string) => void;
+    __togglePresenter?: () => void;
   }
 }
 
@@ -314,10 +316,11 @@ function AppRoot(): JSX.Element {
         onDismiss={guide.stop}
         onMissingTarget={guide.handleMissingTarget}
         onTargetClick={() => guide.completeCurrentStep("click")}
-        allowInteractionWithin=".guide-widget, .reset-demo-button"
+        allowInteractionWithin=".guide-widget, .reset-demo-button, .presenter-panel"
       />
       <AutopilotCursor state={guide.state} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <PresenterMode onStartGuide={guide.start} onReset={resetDemo} />
     </BrowserRouter>
   );
 }
