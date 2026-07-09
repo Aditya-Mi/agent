@@ -76,7 +76,10 @@ const scriptedFlows: ScriptedGuideFlow[] = [
       "add a contact",
       "add contact",
       "create a contact",
-      "new contact"
+      "new contact",
+      "add riley novak as a contact",
+      "add riley novak",
+      "riley novak"
     ],
     doneMessage: "Riley Novak has been added to contacts.",
     doneWhen: (request) =>
