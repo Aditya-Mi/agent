@@ -6,6 +6,7 @@ import type { GuideMode, GuideSessionState } from "./guideEngine";
 import { getSuggestedPrompts, runAgent } from "./agent";
 import type { AgentMessage } from "./agent";
 import { useCrm } from "./crmStore";
+import { useGuideAnalytics } from "./guideAnalytics";
 
 type ChatMessage = {
   id: string;
@@ -42,6 +43,7 @@ export function GuideWidget(props: {
 }): JSX.Element {
   const location = useLocation();
   const { setContactDraft } = useCrm();
+  const { recordQuestion } = useGuideAnalytics();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([initialMessage]);
   const [input, setInput] = useState("");
@@ -90,6 +92,7 @@ export function GuideWidget(props: {
       setMessages(nextMessages);
       setInput("");
       setAwaiting(true);
+      recordQuestion(trimmed);
 
       const history: AgentMessage[] = nextMessages
         .filter((message) => message.id !== "greeting")
@@ -116,7 +119,7 @@ export function GuideWidget(props: {
         }
       });
     },
-    [awaiting, messages, location.pathname, streamAgentMessage, preferredMode, setContactDraft, props]
+    [awaiting, messages, location.pathname, streamAgentMessage, preferredMode, setContactDraft, recordQuestion, props]
   );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {

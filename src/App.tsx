@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { JSX } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sun, Users } from "lucide-react";
+import { Activity, BarChart3, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sun, Users, Zap } from "lucide-react";
 import { GuideWidget } from "./GuideWidget";
 import { AutopilotCursor } from "./AutopilotCursor";
 import { useTheme } from "./useTheme";
@@ -15,6 +15,7 @@ import { useGuideEngine } from "./useGuideEngine";
 import { CrmProvider, dealStages, formatCompactCurrency, formatCurrency, useCrm } from "./crmStore";
 import type { ContactDraft, ContactStatus, CrmState, DealStage, TaskPriority, TaskStatus } from "./crmStore";
 import { ToastProvider, useToast } from "./toast";
+import { GuideAnalyticsProvider, flowsByVolume, summarize, topQuestions, useGuideAnalytics } from "./guideAnalytics";
 
 declare global {
   interface Window {
@@ -77,6 +78,7 @@ const routeMeta: Record<string, RouteMeta> = {
   "/deals": { title: "Deals", description: "Review deal stages, ownership, and close dates." },
   "/tasks": { title: "Tasks", description: "Coordinate follow-ups across accounts." },
   "/reports": { title: "Reports", description: "Inspect forecast and pipeline performance." },
+  "/adoption": { title: "AI Adoption", description: "How your team is adopting the in-app AI guide." },
   "/settings": { title: "Settings", description: "Manage workspace profile, team, and tools." }
 };
 
@@ -86,6 +88,7 @@ const navItems = [
   { to: "/deals", label: "Deals", icon: Handshake, guideId: "sidebar-deals" },
   { to: "/tasks", label: "Tasks", icon: CheckSquare, guideId: "sidebar-tasks" },
   { to: "/reports", label: "Reports", icon: BarChart3, guideId: "sidebar-reports" },
+  { to: "/adoption", label: "AI Adoption", icon: Activity, guideId: "sidebar-adoption" },
   { to: "/settings", label: "Settings", icon: Settings, guideId: "sidebar-settings" }
 ];
 
@@ -203,15 +206,18 @@ function buildDashboardInsights(state: CrmState): DashboardInsight[] {
 function App(): JSX.Element {
   return (
     <CrmProvider>
-      <ToastProvider>
-        <AppRoot />
-      </ToastProvider>
+      <GuideAnalyticsProvider>
+        <ToastProvider>
+          <AppRoot />
+        </ToastProvider>
+      </GuideAnalyticsProvider>
     </CrmProvider>
   );
 }
 
 function AppRoot(): JSX.Element {
   const crm = useCrm();
+  const analytics = useGuideAnalytics();
   const [guideBrain, setGuideBrain] = useState<GuideBrain>(() =>
     createLlmGuideBrain({
       endpoint: import.meta.env.VITE_GUIDE_LLM_ENDPOINT,
@@ -225,9 +231,29 @@ function AppRoot(): JSX.Element {
   const resetDemo = useCallback(() => {
     guide.stop();
     crm.reset();
+    analytics.reset();
     loadedSurfaces.clear();
     setDemoResetKey((currentKey) => currentKey + 1);
-  }, [guide.stop, crm.reset]);
+  }, [guide.stop, crm.reset, analytics.reset]);
+
+  // Live telemetry: record walkthrough starts + completions into adoption analytics.
+  // Detect a session start by any inactive->active transition (thinking/guiding may be
+  // batched into one render, so we can't rely on observing "thinking" specifically).
+  const prevGuideStatusRef = useRef<GuideSessionState["status"]>(guide.state.status);
+  useEffect(() => {
+    const activeStatuses: GuideSessionState["status"][] = ["thinking", "guiding", "transitioning"];
+    const previous = prevGuideStatusRef.current;
+    const current = guide.state.status;
+    if (previous === current) {
+      return;
+    }
+    prevGuideStatusRef.current = current;
+    if (!activeStatuses.includes(previous) && activeStatuses.includes(current)) {
+      analytics.recordStart(guide.state.goal, guide.state.mode);
+    } else if (current === "done") {
+      analytics.recordComplete(guide.state.goal);
+    }
+  }, [guide.state.status, guide.state.goal, guide.state.mode, analytics]);
 
   useEffect(() => {
     window.__collectGuideSnapshot = collectGuideSnapshot;
@@ -257,6 +283,7 @@ function AppRoot(): JSX.Element {
           <Route path="/deals" element={<DealsPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/adoption" element={<AdoptionPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -1100,6 +1127,121 @@ function ReportsPage(): JSX.Element {
         <div className="bar-chart" data-guide-id="reports-pipeline-trend" aria-label="Pipeline trend chart">
           {reportBars.map((height, index) => (
             <span key={height + index} style={{ height: `${height}%` }} />
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+const adoptionNumberFormat = new Intl.NumberFormat("en-US");
+function fmtNum(value: number): string {
+  return adoptionNumberFormat.format(Math.round(value));
+}
+function pct(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+function signedPct(value: number): string {
+  const rounded = Math.round(value * 100);
+  return `${rounded >= 0 ? "+" : ""}${rounded}%`;
+}
+
+function AdoptionPage(): JSX.Element {
+  const { state } = useGuideAnalytics();
+  const summary = summarize(state);
+  const flows = flowsByVolume(state);
+  const questions = topQuestions(state);
+  const maxDaily = Math.max(...state.dailyRuns, 1);
+  const maxQuestion = Math.max(...questions.map((question) => question.count), 1);
+
+  return (
+    <div className="page">
+      <div className="adoption-header">
+        <PageHeader eyebrow="Nimbus AI · Admin" title="Adoption analytics" description="How your team is adopting the in-app AI guide across the workspace." />
+        <span className="live-pill">
+          <span className="live-dot" aria-hidden="true" />
+          Live{state.liveEvents > 0 ? ` · ${state.liveEvents} this session` : ""}
+        </span>
+      </div>
+
+      <div className="stats-grid">
+        <StatCard guideId="adoption-stat-runs" label="Walkthroughs run" value={fmtNum(summary.totalStarts)} detail="Last 30 days" trend={`${signedPct(summary.weekOverWeek)} WoW`} />
+        <StatCard guideId="adoption-stat-completion" label="Completion rate" value={pct(summary.completionRate)} detail={`${fmtNum(summary.totalCompletes)} tasks finished`} trend="Live" />
+        <StatCard guideId="adoption-stat-hours" label="Hours saved" value={fmtNum(summary.hoursSaved)} detail="Est. support + search time" trend="This quarter" />
+        <StatCard guideId="adoption-stat-tickets" label="Tickets deflected" value={fmtNum(summary.ticketsDeflected)} detail="Self-served via the guide" trend={`${fmtNum(summary.activeUsers)} active users`} />
+      </div>
+
+      <div className="two-column-grid">
+        <Card>
+          <div className="card-heading">
+            <h3>Adoption trend</h3>
+            <span>Walkthroughs · last 14 days</span>
+          </div>
+          <div className="bar-chart" data-guide-id="adoption-trend" aria-label="Adoption trend chart">
+            {state.dailyRuns.map((value, index) => (
+              <span key={index} style={{ height: `${Math.max(6, (value / maxDaily) * 100)}%` }} />
+            ))}
+          </div>
+        </Card>
+
+        <Card>
+          <div className="card-heading">
+            <h3>Coach vs Autopilot</h3>
+            <Zap size={16} aria-hidden="true" />
+          </div>
+          <div className="autopilot-share">
+            <strong>{pct(summary.autopilotShare)}</strong>
+            <span>of walkthroughs run on autopilot</span>
+          </div>
+          <div className="split-bar" aria-hidden="true">
+            <span className="split-seg coach" style={{ width: `${(1 - summary.autopilotShare) * 100}%` }} />
+            <span className="split-seg autopilot" style={{ width: `${summary.autopilotShare * 100}%` }} />
+          </div>
+          <div className="split-legend">
+            <span><i className="split-dot coach" />Coach {pct(1 - summary.autopilotShare)}</span>
+            <span><i className="split-dot autopilot" />Autopilot {pct(summary.autopilotShare)}</span>
+          </div>
+        </Card>
+      </div>
+
+      <Card>
+        <div className="card-heading">
+          <h3>Guide performance</h3>
+          <span>Completion by task</span>
+        </div>
+        <div className="perf-list">
+          {flows.map((flow) => {
+            const rate = flow.starts > 0 ? flow.completes / flow.starts : 0;
+            const autopilotRate = flow.starts > 0 ? flow.autopilotStarts / flow.starts : 0;
+            return (
+              <div className="perf-row" key={flow.goal}>
+                <div className="perf-main">
+                  <strong>{flow.label}</strong>
+                  <span>{flow.route} · {fmtNum(flow.starts)} runs</span>
+                </div>
+                <div className="perf-metric">
+                  <div className="progress"><span className="progress-fill" style={{ width: `${rate * 100}%` }} /></div>
+                  <span className="perf-rate">{pct(rate)}</span>
+                </div>
+                <Badge tone="blue">{pct(autopilotRate)} auto</Badge>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      <Card>
+        <div className="card-heading">
+          <h3>Top questions users ask</h3>
+          <span>Surfaced by the AI guide</span>
+        </div>
+        <div className="question-list">
+          {questions.map((question) => (
+            <div className="question-row" key={question.text}>
+              <p>{question.text}</p>
+              <div className="question-bar"><span style={{ width: `${(question.count / maxQuestion) * 100}%` }} /></div>
+              <span className="question-count">{fmtNum(question.count)}</span>
+            </div>
           ))}
         </div>
       </Card>
