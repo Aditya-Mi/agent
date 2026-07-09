@@ -1,6 +1,34 @@
 import type { AgentDecision } from "./agent";
+import type { ContactDraft } from "./crmStore";
 import { appCapabilityList, guideGoalByKey } from "./guideCatalog";
 import type { GuideOptionKey } from "./guideCatalog";
+
+const namePart = "[A-Z][a-zA-Z.'-]+(?:\\s+[A-Z][a-zA-Z.'-]+){0,2}";
+const nameFromRequest = [
+  new RegExp(`\\badd\\s+(?:a\\s+)?(?:new\\s+)?contact\\s+(?:named|called)\\s+(${namePart})`),
+  new RegExp(`\\b(?:contact|person)\\s+(?:named|called)\\s+(${namePart})`),
+  new RegExp(`\\badd\\s+(${namePart})\\s+(?:as\\s+a\\s+contact|to\\s+(?:my\\s+)?contacts)`)
+];
+
+export function extractContactName(rawMessage: string): ContactDraft | undefined {
+  const draft: ContactDraft = {};
+  for (const pattern of nameFromRequest) {
+    const match = rawMessage.match(pattern);
+    if (match?.[1]) {
+      draft.name = match[1].trim();
+      break;
+    }
+  }
+  const companyMatch = rawMessage.match(/\b(?:at|from|with)\s+([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,2})/);
+  if (companyMatch?.[1]) {
+    draft.company = companyMatch[1].trim();
+  }
+  const emailMatch = rawMessage.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  if (emailMatch?.[0]) {
+    draft.email = emailMatch[0];
+  }
+  return draft.name || draft.company || draft.email ? draft : undefined;
+}
 
 const explicitGuideIntent = /\b(demo|guide|show me|walk me|walkthrough|how do i|how to|where do i|where is|where are|can i|could i)\b/i;
 const actionIntent = /\b(turn off|disable|enable|turn on|add|create|make|move|open|set|update|save|change|search|find|lookup|generate|invite|connect|remove)\b/i;
@@ -19,9 +47,12 @@ export function classifyScriptedAgent(rawMessage: string): AgentDecision {
 
   if (key !== null) {
     const mode = autopilotIntent.test(message) ? "autopilot" : "coach";
+    const contact = key === "add_contact" ? extractContactName(rawMessage) : undefined;
     return {
       message: mode === "autopilot" ? autopilotLaunchMessage(key) : friendlyLaunchMessage(key),
-      action: { type: "walkthrough", goal: guideGoalByKey[key], mode },
+      action: contact
+        ? { type: "walkthrough", goal: guideGoalByKey[key], mode, contact }
+        : { type: "walkthrough", goal: guideGoalByKey[key], mode },
       source: "scripted"
     };
   }

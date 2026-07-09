@@ -77,6 +77,8 @@ export type Profile = {
   timezone: string;
 };
 
+export type ContactDraft = Partial<Pick<Contact, "name" | "company" | "email" | "phone" | "status">>;
+
 export type CrmState = {
   contacts: Contact[];
   deals: Deal[];
@@ -86,6 +88,8 @@ export type CrmState = {
   team: TeamMember[];
   integrations: Integration[];
   profile: Profile;
+  // Transient: values the agent extracted for the next "add contact" form. Not persisted.
+  contactDraft: ContactDraft | null;
 };
 
 /* ============================================================
@@ -140,7 +144,8 @@ function seedState(): CrmState {
       name: "Maya Patel",
       email: "maya@nimbus.example",
       timezone: "Pacific Time"
-    }
+    },
+    contactDraft: null
   };
 }
 
@@ -161,7 +166,8 @@ export type CrmAction =
   | { type: "inviteTeammate"; member: { name: string; role: string } }
   | { type: "activateIntegration"; name: string }
   | { type: "updateProfile"; changes: Partial<Profile> }
-  | { type: "logActivity"; text: string };
+  | { type: "logActivity"; text: string }
+  | { type: "setContactDraft"; draft: ContactDraft | null };
 
 function slugify(value: string): string {
   const base = value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -197,9 +203,13 @@ function crmReducer(state: CrmState, action: CrmAction): CrmState {
       return {
         ...state,
         contacts: [contact, ...state.contacts],
-        activities: withActivity(state, `${contact.name} was added to contacts.`)
+        activities: withActivity(state, `${contact.name} was added to contacts.`),
+        contactDraft: null
       };
     }
+
+    case "setContactDraft":
+      return { ...state, contactDraft: action.draft };
 
     case "updateContact":
       return {
@@ -356,6 +366,7 @@ export type CrmStore = {
   activateIntegration: (name: string) => void;
   updateProfile: (changes: Partial<Profile>) => void;
   logActivity: (text: string) => void;
+  setContactDraft: (draft: ContactDraft | null) => void;
   reset: () => void;
 };
 
@@ -366,7 +377,9 @@ export function CrmProvider(props: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(state));
+      // Don't persist the transient contact draft.
+      const { contactDraft: _draft, ...persistable } = state;
+      window.localStorage.setItem(storageKey, JSON.stringify(persistable));
     } catch {
       /* persistence is best-effort */
     }
@@ -388,6 +401,7 @@ export function CrmProvider(props: { children: ReactNode }) {
       activateIntegration: (name) => dispatch({ type: "activateIntegration", name }),
       updateProfile: (changes) => dispatch({ type: "updateProfile", changes }),
       logActivity: (text) => dispatch({ type: "logActivity", text }),
+      setContactDraft: (draft) => dispatch({ type: "setContactDraft", draft }),
       reset: () => dispatch({ type: "reset" })
     }),
     [state]

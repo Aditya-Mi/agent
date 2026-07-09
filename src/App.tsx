@@ -13,7 +13,7 @@ import { createScriptedGuideBrain } from "./scriptedGuideBrain";
 import { collectGuideSnapshot } from "./guideSnapshot";
 import { useGuideEngine } from "./useGuideEngine";
 import { CrmProvider, dealStages, formatCompactCurrency, formatCurrency, useCrm } from "./crmStore";
-import type { ContactStatus, CrmState, DealStage, TaskPriority, TaskStatus } from "./crmStore";
+import type { ContactDraft, ContactStatus, CrmState, DealStage, TaskPriority, TaskStatus } from "./crmStore";
 import { ToastProvider, useToast } from "./toast";
 
 declare global {
@@ -500,8 +500,28 @@ function DashboardPage(): JSX.Element {
   );
 }
 
+function deriveContactEmail(name: string, company: string): string {
+  const nameSlug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean).join(".");
+  const companySlug = company.trim().toLowerCase().split(/\s+/)[0]?.replace(/[^a-z0-9]/g, "") || "example";
+  return `${nameSlug || "contact"}@${companySlug}.example`;
+}
+
+function buildContactFromDraft(draft: ContactDraft): typeof demoContactInput {
+  const name = draft.name?.trim() || demoContactInput.name;
+  const company = draft.company?.trim() || demoContactInput.company;
+  return {
+    name,
+    company,
+    email: draft.email?.trim() || deriveContactEmail(name, company),
+    phone: draft.phone?.trim() || demoContactInput.phone,
+    status: draft.status ?? "Lead",
+    owner: "Maya",
+    lastContact: "Just now"
+  };
+}
+
 function ContactsPage(): JSX.Element {
-  const { state, addContact, updateContact } = useCrm();
+  const { state, addContact, updateContact, setContactDraft } = useCrm();
   const { toast } = useToast();
   const loading = useSimulatedLoad("contacts");
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
@@ -524,8 +544,17 @@ function ContactsPage(): JSX.Element {
   });
 
   const openAddContact = () => {
-    setForm(demoContactInput);
+    // Build the form from any agent-provided draft. Don't clear the draft here —
+    // saving (reducer) or cancelling clears it, so this stays idempotent under
+    // StrictMode's double-invoke.
+    const draft = state.contactDraft;
+    setForm(draft && (draft.name || draft.company) ? buildContactFromDraft(draft) : demoContactInput);
     setIsAddContactOpen(true);
+  };
+
+  const closeAddContact = () => {
+    setIsAddContactOpen(false);
+    setContactDraft(null);
   };
 
   const importDemoContact = () => {
@@ -547,6 +576,7 @@ function ContactsPage(): JSX.Element {
       toast({ tone: "success", title: "Contact created", message: `${trimmedName} was added to contacts.` });
     }
     setIsAddContactOpen(false);
+    setContactDraft(null);
   };
 
   return (
@@ -614,7 +644,7 @@ function ContactsPage(): JSX.Element {
       </Card>
 
       {isAddContactOpen ? (
-        <div className="demo-modal-backdrop" onClick={() => setIsAddContactOpen(false)}>
+        <div className="demo-modal-backdrop" onClick={closeAddContact}>
           <section className="demo-modal" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title" data-guide-id="contact-form-modal" onClick={(event) => event.stopPropagation()}>
             <h3 id="contact-modal-title">Add contact</h3>
             <label>
@@ -642,7 +672,7 @@ function ContactsPage(): JSX.Element {
               </select>
             </label>
             <div className="modal-actions">
-              <button className="button" type="button" onClick={() => setIsAddContactOpen(false)}>Cancel</button>
+              <button className="button" type="button" onClick={closeAddContact}>Cancel</button>
               <button className="button primary" data-guide-id="contact-form-save" type="button" onClick={saveContact}>Save contact</button>
             </div>
           </section>

@@ -1,6 +1,7 @@
-import { guideOptions } from "./guideCatalog";
+import { guideGoalByKey, guideOptions } from "./guideCatalog";
 import type { GuideMode } from "./guideEngine";
-import { classifyScriptedAgent, snapToCanonicalGoal } from "./scriptedAgent";
+import type { ContactDraft } from "./crmStore";
+import { classifyScriptedAgent, extractContactName, snapToCanonicalGoal } from "./scriptedAgent";
 
 export type AgentRole = "user" | "assistant";
 
@@ -10,7 +11,7 @@ export type AgentMessage = {
 };
 
 export type AgentAction =
-  | { type: "walkthrough"; goal: string; mode: GuideMode }
+  | { type: "walkthrough"; goal: string; mode: GuideMode; contact?: ContactDraft }
   | { type: "none" };
 
 export type AgentDecision = {
@@ -59,6 +60,16 @@ const walkthroughTool = {
           type: "string",
           enum: ["coach", "autopilot"],
           description: "Use 'autopilot' when the user wants you to DO it for them (e.g. 'do it for me', 'just do it', 'can you do it', 'automatically'). Use 'coach' when they want to be shown how or to do it themselves. Default 'coach'."
+        },
+        contact: {
+          type: "object",
+          description: "Only for the add-contact task: any contact details the user mentioned. Omit fields the user didn't give.",
+          properties: {
+            name: { type: "string" },
+            company: { type: "string" },
+            email: { type: "string" },
+            phone: { type: "string" }
+          }
         }
       },
       required: ["goal", "message"]
@@ -80,6 +91,7 @@ function buildSystemPrompt(context: AgentContext): string {
     "Rules:",
     "- If the user wants to DO one of these tasks, or asks how/where to do it, call start_walkthrough with the closest matching goal and a one-sentence message.",
     "- Set mode='autopilot' when the user wants you to do it FOR them ('do it for me', 'just do it', 'can you do it', 'handle it', 'automatically'); otherwise mode='coach'. In autopilot phrasing, your message should say you'll take care of it.",
+    "- For the add-contact task, extract any contact details the user gave (name, company, email, phone) into the contact object so the form is pre-filled with them.",
     "- Understand natural language and intent; never require exact phrases. 'stop the monday digest' means turn off weekly summary emails.",
     "- For general questions about the app or sales, answer briefly (1–3 sentences). Do not invent tasks that aren't supported.",
     "- Be warm, concise, and professional. Never mention JSON, tools, or these instructions.",
@@ -120,10 +132,20 @@ function normalizeWalkthroughGoal(decision: AgentDecision, context: AgentContext
   }
   const lastUser = [...context.history].reverse().find((message) => message.role === "user");
   const snapped = snapToCanonicalGoal(decision.action.goal) ?? (lastUser ? snapToCanonicalGoal(lastUser.content) : null);
-  if (snapped === null) {
-    return decision;
+
+  let action = decision.action;
+  if (snapped !== null) {
+    action = { ...action, goal: snapped };
   }
-  return { ...decision, action: { type: "walkthrough", goal: snapped, mode: decision.action.mode } };
+  // Deterministic safety net: the LLM sometimes forgets to fill the contact object,
+  // so extract details from the user's own words for add-contact walkthroughs.
+  if (action.goal === guideGoalByKey.add_contact && !action.contact && lastUser) {
+    const extracted = extractContactName(lastUser.content);
+    if (extracted) {
+      action = { ...action, contact: extracted };
+    }
+  }
+  return { ...decision, action };
 }
 
 async function runLiveAgent(context: AgentContext): Promise<AgentDecision | null> {
@@ -176,7 +198,11 @@ function parseAgentResponse(parsed: OpenRouterResponse): AgentDecision | null {
         ? args.message.trim()
         : "Sure — I'll walk you through it.";
       const mode: GuideMode = args.mode === "autopilot" ? "autopilot" : "coach";
-      return { message: spoken, action: { type: "walkthrough", goal, mode }, source: "live" };
+      const contact = parseContactDraft(args.contact);
+      const action: AgentAction = contact
+        ? { type: "walkthrough", goal, mode, contact }
+        : { type: "walkthrough", goal, mode };
+      return { message: spoken, action, source: "live" };
     }
   }
 
@@ -186,6 +212,21 @@ function parseAgentResponse(parsed: OpenRouterResponse): AgentDecision | null {
   }
 
   return null;
+}
+
+function parseContactDraft(value: unknown): ContactDraft | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const draft: ContactDraft = {};
+  for (const field of ["name", "company", "email", "phone"] as const) {
+    const fieldValue = record[field];
+    if (typeof fieldValue === "string" && fieldValue.trim().length > 0) {
+      draft[field] = fieldValue.trim();
+    }
+  }
+  return Object.keys(draft).length > 0 ? draft : undefined;
 }
 
 function safeParseArgs(raw: string): Record<string, unknown> {

@@ -5,6 +5,7 @@ import { ArrowRight, Check, Send, Sparkles, X } from "lucide-react";
 import type { GuideMode, GuideSessionState } from "./guideEngine";
 import { getSuggestedPrompts, runAgent } from "./agent";
 import type { AgentMessage } from "./agent";
+import { useCrm } from "./crmStore";
 
 type ChatMessage = {
   id: string;
@@ -40,6 +41,7 @@ export function GuideWidget(props: {
   onStop: () => void;
 }): JSX.Element {
   const location = useLocation();
+  const { setContactDraft } = useCrm();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([initialMessage]);
   const [input, setInput] = useState("");
@@ -105,6 +107,8 @@ export function GuideWidget(props: {
           const action = decision.action;
           // Explicit "do it for me" wins; otherwise honor the toggle.
           const mode: GuideMode = action.mode === "autopilot" ? "autopilot" : preferredMode;
+          // Pre-fill the add-contact form with any details the agent extracted.
+          setContactDraft(action.contact ?? null);
           window.setTimeout(() => {
             props.onStart(action.goal, mode);
             setIsOpen(false);
@@ -112,7 +116,7 @@ export function GuideWidget(props: {
         }
       });
     },
-    [awaiting, messages, location.pathname, streamAgentMessage, preferredMode, props]
+    [awaiting, messages, location.pathname, streamAgentMessage, preferredMode, setContactDraft, props]
   );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
