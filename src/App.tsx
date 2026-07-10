@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { JSX } from "react";
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Activity, BarChart3, Check, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sparkles, Sun, Users, Zap } from "lucide-react";
+import { Activity, BarChart3, Bell, Check, CheckSquare, Handshake, LayoutDashboard, Moon, Search, Settings, Sparkles, Sun, Users, Zap } from "lucide-react";
 import { GuideWidget } from "./GuideWidget";
 import { AutopilotCursor } from "./AutopilotCursor";
 import { useTheme } from "./useTheme";
@@ -19,6 +19,7 @@ import { GuideAnalyticsProvider, flowsByVolume, summarize, topQuestions, useGuid
 import { CommandPalette } from "./CommandPalette";
 import { OnboardingProvider, useOnboarding } from "./onboarding";
 import { PresenterMode } from "./PresenterMode";
+import { PresenceProvider, randomLiveEvent, usePresence } from "./presence";
 
 declare global {
   interface Window {
@@ -213,9 +214,11 @@ function App(): JSX.Element {
     <CrmProvider>
       <GuideAnalyticsProvider>
         <OnboardingProvider>
-          <ToastProvider>
-            <AppRoot />
-          </ToastProvider>
+          <PresenceProvider>
+            <ToastProvider>
+              <AppRoot />
+            </ToastProvider>
+          </PresenceProvider>
         </OnboardingProvider>
       </GuideAnalyticsProvider>
     </CrmProvider>
@@ -226,6 +229,9 @@ function AppRoot(): JSX.Element {
   const crm = useCrm();
   const analytics = useGuideAnalytics();
   const onboarding = useOnboarding();
+  const { toast } = useToast();
+  const presence = usePresence();
+  const crmSnapshotRef = useRef<CrmState | null>(null);
   const [guideBrain, setGuideBrain] = useState<GuideBrain>(() =>
     createLlmGuideBrain({
       endpoint: import.meta.env.VITE_GUIDE_LLM_ENDPOINT,
@@ -253,9 +259,10 @@ function AppRoot(): JSX.Element {
     crm.reset();
     analytics.reset();
     onboarding.reset();
+    presence.reset();
     loadedSurfaces.clear();
     setDemoResetKey((currentKey) => currentKey + 1);
-  }, [guide.stop, crm.reset, analytics.reset, onboarding.reset]);
+  }, [guide.stop, crm.reset, analytics.reset, onboarding.reset, presence.reset]);
 
   // Live telemetry: record walkthrough starts + completions into adoption analytics.
   // Detect a session start by any inactive->active transition (thinking/guiding may be
@@ -270,12 +277,56 @@ function AppRoot(): JSX.Element {
     }
     prevGuideStatusRef.current = current;
     if (!activeStatuses.includes(previous) && activeStatuses.includes(current)) {
+      // Snapshot CRM data before the walkthrough so we can offer Undo afterward.
+      crmSnapshotRef.current = crm.state;
       analytics.recordStart(guide.state.goal, guide.state.mode);
     } else if (current === "done") {
       analytics.recordComplete(guide.state.goal);
       onboarding.completeByGoal(guide.state.goal);
+      const before = crmSnapshotRef.current;
+      // If the walkthrough actually changed CRM data, offer to undo it.
+      if (before !== null && before !== crm.state) {
+        toast({
+          tone: "success",
+          title: "Done",
+          message: guide.state.message || "Action completed.",
+          action: {
+            label: "Undo",
+            onClick: () => {
+              crm.restore(before);
+              toast({ tone: "info", title: "Reverted", message: "That change was undone." });
+            }
+          }
+        });
+      }
     }
-  }, [guide.state.status, guide.state.goal, guide.state.mode, analytics, onboarding]);
+  }, [guide.state.status, guide.state.goal, guide.state.mode, crm, analytics, onboarding, toast]);
+
+  // Faux real-time: periodically emit "someone else is working" events into the
+  // activity feed + notifications. Paused during walkthroughs and when the tab is hidden.
+  const guideActive = guide.state.status === "thinking" || guide.state.status === "guiding" || guide.state.status === "transitioning";
+  const guideActiveRef = useRef(guideActive);
+  guideActiveRef.current = guideActive;
+  const logActivityRef = useRef(crm.logActivity);
+  logActivityRef.current = crm.logActivity;
+  const pushNotificationRef = useRef(presence.push);
+  pushNotificationRef.current = presence.push;
+
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        if (!guideActiveRef.current && !document.hidden) {
+          const text = randomLiveEvent();
+          logActivityRef.current(text);
+          pushNotificationRef.current(text);
+        }
+        schedule();
+      }, 14000 + Math.random() * 10000);
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     window.__collectGuideSnapshot = collectGuideSnapshot;
@@ -316,7 +367,7 @@ function AppRoot(): JSX.Element {
         onDismiss={guide.stop}
         onMissingTarget={guide.handleMissingTarget}
         onTargetClick={() => guide.completeCurrentStep("click")}
-        allowInteractionWithin=".guide-widget, .reset-demo-button, .presenter-panel"
+        allowInteractionWithin=".guide-widget, .reset-demo-button, .presenter-panel, .demo-modal"
       />
       <AutopilotCursor state={guide.state} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
@@ -383,6 +434,8 @@ function AppShell(props: { children: ReactNode; onResetDemo: () => void; onOpenS
             <button className="button ghost reset-demo-button" data-guide-id="demo-reset" type="button" onClick={resetDemo}>
               Reset demo
             </button>
+            <OnlinePresence />
+            <NotificationBell />
             <button
               className="theme-toggle"
               type="button"
@@ -399,6 +452,80 @@ function AppShell(props: { children: ReactNode; onResetDemo: () => void; onOpenS
       </main>
     </div>
   );
+}
+
+function OnlinePresence(): JSX.Element {
+  const { online } = usePresence();
+  return (
+    <div className="online-presence" title={`${online.length} online: ${online.map((teammate) => teammate.name).join(", ")}`}>
+      <div className="online-avatars">
+        {online.slice(0, 3).map((teammate) => (
+          <span className="online-avatar" key={teammate.name} data-you={teammate.you ? "true" : undefined}>{teammate.initials}</span>
+        ))}
+      </div>
+      <span className="online-label"><span className="online-dot" aria-hidden="true" />{online.length} online</span>
+    </div>
+  );
+}
+
+function NotificationBell(): JSX.Element {
+  const { notifications, unreadCount, markAllRead } = usePresence();
+  const [open, setOpen] = useState(false);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) {
+      markAllRead();
+    }
+  };
+
+  return (
+    <div className="bell-wrap">
+      <button className="bell-button" type="button" aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`} aria-expanded={open} onClick={toggle}>
+        <Bell size={18} aria-hidden="true" />
+        {unreadCount > 0 ? <span className="bell-badge">{unreadCount > 9 ? "9+" : unreadCount}</span> : null}
+      </button>
+      {open ? (
+        <>
+          <div className="bell-backdrop" onClick={() => setOpen(false)} />
+          <div className="bell-dropdown" role="dialog" aria-label="Notifications">
+            <div className="bell-dropdown-head">
+              <strong>Notifications</strong>
+              <span>{notifications.length}</span>
+            </div>
+            <div className="bell-list">
+              {notifications.length === 0 ? (
+                <div className="bell-empty">You're all caught up.</div>
+              ) : (
+                notifications.map((notification) => (
+                  <div className="bell-item" key={notification.id}>
+                    <span className="bell-item-dot" aria-hidden="true" />
+                    <div>
+                      <p>{notification.text}</p>
+                      <time>{formatRelativeTime(notification.at)}</time>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function formatRelativeTime(timestamp: number): string {
+  const deltaMinutes = Math.round((Date.now() - timestamp) / 60000);
+  if (deltaMinutes < 1) {
+    return "just now";
+  }
+  if (deltaMinutes < 60) {
+    return `${deltaMinutes}m ago`;
+  }
+  const hours = Math.round(deltaMinutes / 60);
+  return `${hours}h ago`;
 }
 
 function PageHeader(props: { eyebrow: string; title: string; description: string }): JSX.Element {

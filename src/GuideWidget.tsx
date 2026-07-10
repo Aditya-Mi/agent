@@ -89,6 +89,12 @@ export function GuideWidget(props: {
         return;
       }
 
+      // A new request supersedes any active/finished walkthrough so the overlay
+      // clears and follow-ups always land.
+      if (props.state.status !== "idle") {
+        props.onStop();
+      }
+
       const userMessage: ChatMessage = { id: `user-${Date.now()}`, role: "user", text: trimmed, at: Date.now() };
       const nextMessages = [...messages, userMessage];
       setMessages(nextMessages);
@@ -112,8 +118,9 @@ export function GuideWidget(props: {
           const action = decision.action;
           // Explicit "do it for me" wins; otherwise honor the toggle.
           const mode: GuideMode = action.mode === "autopilot" ? "autopilot" : preferredMode;
-          // Pre-fill the add-contact form with any details the agent extracted.
-          setContactDraft(action.contact ?? null);
+          // Only autopilot pre-fills the form from chat — in coach mode the user
+          // fills the form themselves, so we never carry chat details into it.
+          setContactDraft(mode === "autopilot" ? (action.contact ?? null) : null);
           window.setTimeout(() => {
             props.onStart(action.goal, mode);
             setIsOpen(false);

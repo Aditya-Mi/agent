@@ -167,7 +167,8 @@ export type CrmAction =
   | { type: "activateIntegration"; name: string }
   | { type: "updateProfile"; changes: Partial<Profile> }
   | { type: "logActivity"; text: string }
-  | { type: "setContactDraft"; draft: ContactDraft | null };
+  | { type: "setContactDraft"; draft: ContactDraft | null }
+  | { type: "restore"; snapshot: CrmState };
 
 function slugify(value: string): string {
   const base = value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -210,6 +211,9 @@ function crmReducer(state: CrmState, action: CrmAction): CrmState {
 
     case "setContactDraft":
       return { ...state, contactDraft: action.draft };
+
+    case "restore":
+      return { ...action.snapshot, contactDraft: null };
 
     case "updateContact":
       return {
@@ -367,6 +371,7 @@ export type CrmStore = {
   updateProfile: (changes: Partial<Profile>) => void;
   logActivity: (text: string) => void;
   setContactDraft: (draft: ContactDraft | null) => void;
+  restore: (snapshot: CrmState) => void;
   reset: () => void;
 };
 
@@ -402,6 +407,7 @@ export function CrmProvider(props: { children: ReactNode }) {
       updateProfile: (changes) => dispatch({ type: "updateProfile", changes }),
       logActivity: (text) => dispatch({ type: "logActivity", text }),
       setContactDraft: (draft) => dispatch({ type: "setContactDraft", draft }),
+      restore: (snapshot) => dispatch({ type: "restore", snapshot }),
       reset: () => dispatch({ type: "reset" })
     }),
     [state]

@@ -53,6 +53,31 @@ export function GuideOverlay(props: {
   allowInteractionWithin?: string;
 }): JSX.Element | null {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const targetId = props.step?.targetId;
+
+  // Scroll the highlighted target into view when a new step's target appears,
+  // so the spotlight is never off-screen (the rAF loop then tracks it as it moves).
+  useEffect(() => {
+    if (!targetId) {
+      return undefined;
+    }
+    let settled = false;
+    const timer = window.setInterval(() => {
+      const element = findGuideTarget(targetId);
+      if (element) {
+        const rect = element.getBoundingClientRect();
+        const offscreen = rect.top < 16 || rect.bottom > window.innerHeight - 16 || rect.left < 0 || rect.right > window.innerWidth;
+        if (offscreen) {
+          element.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+        }
+        settled = true;
+        window.clearInterval(timer);
+      }
+    }, 100);
+    // Give late-rendering targets up to ~2.5s to appear.
+    const stopTimer = window.setTimeout(() => { if (!settled) window.clearInterval(timer); }, 2500);
+    return () => { window.clearInterval(timer); window.clearTimeout(stopTimer); };
+  }, [targetId]);
 
   useEffect(() => {
     if (!props.step) {

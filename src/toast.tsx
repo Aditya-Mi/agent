@@ -4,14 +4,17 @@ import { CheckCircle2, Info, TriangleAlert, X } from "lucide-react";
 
 export type ToastTone = "success" | "info" | "warning";
 
+export type ToastAction = { label: string; onClick: () => void };
+
 export type Toast = {
   id: number;
   tone: ToastTone;
   title: string;
   message?: string;
+  action?: ToastAction;
 };
 
-type ToastInput = { tone?: ToastTone; title: string; message?: string };
+type ToastInput = { tone?: ToastTone; title: string; message?: string; action?: ToastAction };
 
 type ToastApi = {
   toast: (input: ToastInput) => void;
@@ -40,9 +43,10 @@ export function ToastProvider(props: { children: ReactNode }) {
     (input: ToastInput) => {
       idRef.current += 1;
       const id = idRef.current;
-      const next: Toast = { id, tone: input.tone ?? "info", title: input.title, message: input.message };
+      const next: Toast = { id, tone: input.tone ?? "info", title: input.title, message: input.message, action: input.action };
       setToasts((current) => [...current, next].slice(-4));
-      const timer = window.setTimeout(() => dismiss(id), autoDismissMs);
+      // Action toasts (e.g. Undo) linger a little longer so they're actionable.
+      const timer = window.setTimeout(() => dismiss(id), input.action ? autoDismissMs + 3200 : autoDismissMs);
       timersRef.current.set(id, timer);
     },
     [dismiss]
@@ -77,6 +81,15 @@ function ToastViewport(props: { toasts: Toast[]; onDismiss: (id: number) => void
             <div className="toast-body">
               <strong>{toast.title}</strong>
               {toast.message ? <p>{toast.message}</p> : null}
+              {toast.action ? (
+                <button
+                  className="toast-action"
+                  type="button"
+                  onClick={() => { toast.action?.onClick(); props.onDismiss(toast.id); }}
+                >
+                  {toast.action.label}
+                </button>
+              ) : null}
             </div>
             <button className="toast-close" type="button" aria-label="Dismiss notification" onClick={() => props.onDismiss(toast.id)}>
               <X size={15} aria-hidden="true" />
